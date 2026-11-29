@@ -1171,14 +1171,19 @@ Array.from({ length: usable(side) }, (_, cell) => {
 					const place = placeOf(grid, found.side, found.item);
 					const apps = quickApps(tray, readFavourites(found.item.options?.tray));
 					const width = apps.length ? apps.length * SLIDE_APP + (apps.length - 1) * SLIDE_GAP + 2 * SLIDE_PAD : 120;
-					// The side picked in its menu (Auto: to the right, or to the left
-					// where the screen ends first); a side with no room on screen
-					// gives way to the other.
+					// The side picked in its menu, always (Auto: to the right, or to
+					// the left where the screen ends first). Short of room there, it
+					// slides in just enough to stay on screen, over what's beside it.
 					const roomRight = place.left + place.width + SLIDE_OFFSET + width <= window.innerWidth - 6;
-					const roomLeft = place.left - SLIDE_OFFSET - width >= 6;
 					const picked = found.item.options?.tray?.side;
-					const right = picked === "left" ? !roomLeft : picked === "right" ? roomRight || !roomLeft : roomRight;
-					const left = right ? place.left + place.width + SLIDE_OFFSET : place.left - SLIDE_OFFSET - width;
+					const right = picked === "left" ? false : picked === "right" ? true : roomRight;
+					const left = Math.max(
+						4,
+						Math.min(
+							window.innerWidth - width - 4,
+							right ? place.left + place.width + SLIDE_OFFSET : place.left - SLIDE_OFFSET - width
+						)
+					);
 					const expand = found.item.options?.tray?.expand !== "off";
 					return (
 						<div
@@ -1316,7 +1321,7 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 													title={
 														value === "auto"
 															? "To the right, or to the left near the screen's right edge"
-															: `To the ${value} (the other way if there's no room on screen)`
+															: `Always to the ${value}`
 													}
 													onClick={() => setOption(menu.side, menuItem, "tray", "side", value)}
 												>

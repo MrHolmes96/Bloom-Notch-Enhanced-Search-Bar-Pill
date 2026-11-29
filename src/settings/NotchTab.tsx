@@ -441,10 +441,33 @@ export function NotchTab({
 					</SettingRow>
 					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
 				</div>
-				{[...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
-					<>
-						<div className="setting-group-label">Tray Widget</div>
-						<div className="setting-group">
+				<div className="setting-group-label">Tray Widget</div>
+				<div className="setting-group">
+					{![...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
+						<SettingRow
+							icon={LayoutGrid}
+							label="Tray in the Notch"
+							desc={
+								statusWidgets.left.length < 2 || statusWidgets.right.length < 2
+									? "Not in the notch yet: add it, then move it above if you like"
+									: "Not in the notch yet: both sides are full (2 each), take one out above first"
+							}
+						>
+							<button
+								type="button"
+								className="settings-button"
+								disabled={statusWidgets.left.length >= 2 && statusWidgets.right.length >= 2}
+								onClick={() => {
+									const side = statusWidgets.left.length < 2 ? "left" : "right";
+									handleWidgetsChange({ ...statusWidgets, [side]: [...statusWidgets[side], "tray"] });
+								}}
+							>
+								Add to the notch
+							</button>
+						</SettingRow>
+					)}
+					{[...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
+						<>
 							<SettingRow
 								icon={LayoutGrid}
 								label="Tray Opens"
@@ -477,9 +500,9 @@ export function NotchTab({
 									<span className="slider"></span>
 								</label>
 							</SettingRow>
-						</div>
-					</>
-				)}
+						</>
+					)}
+				</div>
 			</>
 		);
 	}
