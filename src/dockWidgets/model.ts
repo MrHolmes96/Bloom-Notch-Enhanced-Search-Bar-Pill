@@ -49,7 +49,7 @@ export const WIDGETS: WidgetInfo[] = [
 	{ kind: "ram", label: "RAM", section: "Status", size: "small" },
 	{ kind: "disk", label: "Disk", section: "Status", size: "small" },
 	{ kind: "net", label: "Network", section: "Status", size: "wide" },
-	{ kind: "tray", label: "Tray", section: "Status", size: "wide" },
+	{ kind: "tray", label: "Tray", section: "Status", size: "small" },
 	{ kind: "clock", label: "Clock", section: "Clock & calendar", size: "wide" },
 	{ kind: "date", label: "Date", section: "Clock & calendar", size: "small" },
 	{ kind: "worldclock", label: "World clock", section: "Clock & calendar", size: "wide" },
@@ -116,7 +116,9 @@ export function readLayout(text: string | null | undefined): Layout {
 						(k: unknown): k is WidgetKind => typeof k === "string" && KINDS.has(k as WidgetKind)
 					);
 					if (!widgets.length) return null;
-					const size: WidgetSize = SIZES.has(item?.size) ? item.size : "small";
+					// A tray widget on its own is its button: one cell (its apps slide out).
+					const trayOnly = widgets.length === 1 && widgets[0] === "tray";
+					const size: WidgetSize = trayOnly ? "small" : SIZES.has(item?.size) ? item.size : "small";
 					return {
 						id: typeof item?.id === "string" ? item.id : newId(),
 						cell: Math.max(0, Math.floor(Number(item?.cell) || 0)),
@@ -281,9 +283,9 @@ export function visibility(
 	if (editing || rule === "show") return "shown";
 	if (rule === "hide") return onDesktop ? "gone" : "shown";
 	const calm = item.smartHide === "desktop" ? onDesktop : onDesktop || notch.shown;
-	// The notch's tray widget only stands in for a small (button-only) one:
-	// wide or large, it also has the quick apps.
-	const shownByNotch = (k: WidgetKind) => notch.kinds.has(k) && (k !== "tray" || item.size === "small");
+	// The notch's tray widget doesn't stand in for the dock's: that one has
+	// the quick apps.
+	const shownByNotch = (k: WidgetKind) => notch.kinds.has(k) && k !== "tray";
 	const hides = (k: WidgetKind) => calm || (notch.shown && shownByNotch(k));
 	return item.widgets.every(hides) ? "smart" : "shown";
 }

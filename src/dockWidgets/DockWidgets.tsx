@@ -31,7 +31,7 @@ import {
 	type WidgetSize
 } from "./model";
 import { WidgetFace as Widget, ZONES, readFocus, writeFocus, type WidgetData } from "./widgets";
-import { QUICK_APPS, TrayIconImage, appKey, readFavourites, useTray } from "./tray";
+import { QUICK_APPS, QuickApp, TrayIconImage, appKey, quickApps, readFavourites, useTray } from "./tray";
 import { TrayPanel } from "../components/TrayPanel";
 import "./DockWidgets.css";
 
@@ -74,10 +74,22 @@ const SMART_HIDES: [undefined | "desktop", string, string][] = [
 /** How long smart widgets stay after the pointer leaves them. */
 const REVEAL_GRACE_MS = 700;
 
-/** A tray widget's tray: how long its button is pointed at before it opens, how long it stays after the pointer leaves, its width. */
-const TRAY_HOVER_MS = 250;
+/** A tray widget's tray: how long it stays after the pointer leaves, its width. */
 const TRAY_GRACE_MS = 450;
 const TRAY_WIDTH = 350;
+
+/**
+ * Its slide-out: how long the button is pointed at before it slides out, how
+ * long it stays after the pointer leaves, how long sliding back takes; its
+ * apps' size, the gaps, and how far from the button it starts.
+ */
+const SLIDE_HOVER_MS = 120;
+const SLIDE_GRACE_MS = 350;
+const SLIDE_OUT_MS = 140;
+const SLIDE_APP = 36;
+const SLIDE_GAP = 4;
+const SLIDE_PAD = 4;
+const SLIDE_OFFSET = 4;
 
 /** The dock's height at rest, kept so the grid is right from the first frame (a cache, not a setting). */
 const REST_HEIGHT_KEY = "bloom-dock-widgets-rest-height";
@@ -136,8 +148,16 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	const [openGroup, setOpenGroup] = useState<string | null>(null);
 	const pickerRef = useRef<HTMLDivElement | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
-	/** A tray widget's tray, open above it. */
-	const [trayPop, setTrayPop] = useState<{ id: string; side: Side } | null>(null);
+	/**
+	 * A tray widget's tray, open above it (`from`: the slide-out it grew from,
+	 * which counts as on it while the pointer moves up).
+	 */
+	const [trayPop, setTrayPop] = useState<{ id: string; side: Side; from?: DOMRect } | null>(null);
+	/** A tray widget's quick apps, slid out beside it. */
+	const [slide, setSlide] = useState<{ id: string; side: Side; closing: boolean } | null>(null);
+	const slideRef = useRef(slide);
+	slideRef.current = slide;
+	const slideEl = useRef<HTMLDivElement | null>(null);
 	const trayPopRef = useRef(trayPop);
 	trayPopRef.current = trayPop;
 	const trayRef = useRef<HTMLDivElement | null>(null);
@@ -300,8 +320,8 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	// Once, from when the pointer left (moving on elsewhere doesn't hold it).
 	const leave = (side: Side) => {
 		if (!revealedRef.current[side] || unreveal.current[side]) return;
-		// Not while its tray is open above it.
-		if (trayPopRef.current?.side === side) return;
+		// Not while its tray is open above it, or its apps are slid out.
+		if (trayPopRef.current?.side === side || (slideRef.current && slideRef.current.side === side)) return;
 		unreveal.current[side] = window.setTimeout(() => {
 			unreveal.current[side] = 0;
 			setRevealed((r) => (r[side] ? { ...r, [side]: false } : r));
@@ -428,8 +448,18 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 				width: Math.round(s.width),
 				height: Math.round(height)
 			}));
+		// The slid-out apps, and above them for moving up off the top edge.
+		const r = slideEl.current?.getBoundingClientRect();
+		if (slide && r) {
+			rects.push({
+				x: Math.round(r.left - 6),
+				y: Math.round(r.top - 24),
+				width: Math.round(r.width + 12),
+				height: Math.round(window.innerHeight - r.top + 24)
+			});
+		}
 		void invoke("set_dock_widget_rects", { rects }).catch(() => {});
-	}, [shelfRects, grid, hidden, stepAside, covered, editing]);
+	}, [shelfRects, grid, hidden, stepAside, covered, editing, slide]);
 
 	// Pointing at a smart shelf's spot (shown or not) brings its side's smart
 	// widgets back, and they go a moment after the pointer leaves: by where
@@ -465,7 +495,6 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	// between, and while an app's tray menu from it is open; goes a moment
 	// after the pointer leaves.
 	const trayPinned = useRef(false);
-	const trayOpenTimer = useRef(0);
 	const trayCloseTimer = useRef(0);
 	const findItem = (id: string) => {
 		for (const side of ["left", "right"] as Side[]) {
@@ -485,31 +514,130 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 			setTrayPop(null);
 		}, TRAY_GRACE_MS);
 	};
+	// The slide-out: opens a moment after the tray button is pointed at;
+	// stays while the pointer is on the button or the apps, and while an
+	// app's tray menu from it is open; slides back a moment after the pointer
+	// leaves. Moving up off its top edge opens the whole tray (unless that's
+	// turned off in the widget's menu).
+	const slidePinned = useRef(false);
+	const slideOpenTimer = useRef(0);
+	const slideCloseTimer = useRef(0);
+	const keepSlide = () => {
+		window.clearTimeout(slideCloseTimer.current);
+		slideCloseTimer.current = 0;
+		setSlide((s) => (s?.closing ? { ...s, closing: false } : s));
+	};
+	const closeSlide = (now = false) => {
+		if (!slideRef.current || (!now && (slidePinned.current || slideCloseTimer.current))) return;
+		window.clearTimeout(slideCloseTimer.current);
+		const slideBack = () => {
+			setSlide((s) => (s ? { ...s, closing: true } : s));
+			slideCloseTimer.current = window.setTimeout(() => {
+				slideCloseTimer.current = 0;
+				setSlide(null);
+			}, SLIDE_OUT_MS);
+		};
+		if (now) slideBack();
+		else slideCloseTimer.current = window.setTimeout(slideBack, SLIDE_GRACE_MS);
+	};
 	useEffect(() => {
 		const on = (e: Event) => {
 			const { id, action } = (e as CustomEvent<{ id: string; action: "hover" | "toggle" | "leave" }>).detail;
-			window.clearTimeout(trayOpenTimer.current);
+			window.clearTimeout(slideOpenTimer.current);
 			if (editing || action === "leave") return;
 			const found = findItem(id);
 			if (!found) return;
-			const open = () => {
-				keepTray();
-				setMenu(null);
-				setTrayPop({ id, side: found.side });
-			};
 			if (action === "toggle") {
+				// A click: the whole tray (again: closes it).
 				if (trayPopRef.current?.id === id) setTrayPop(null);
-				else open();
-			} else if (trayPopRef.current?.id !== id) {
-				trayOpenTimer.current = window.setTimeout(open, TRAY_HOVER_MS);
-			} else keepTray();
+				else {
+					keepTray();
+					setMenu(null);
+					setSlide(null);
+					setTrayPop({ id, side: found.side });
+				}
+				return;
+			}
+			if (trayPopRef.current?.id === id) return;
+			if (slideRef.current?.id === id) keepSlide();
+			else
+				slideOpenTimer.current = window.setTimeout(() => {
+					window.clearTimeout(slideCloseTimer.current);
+					slideCloseTimer.current = 0;
+					setSlide({ id, side: found.side, closing: false });
+				}, SLIDE_HOVER_MS);
 		};
 		window.addEventListener("dw-tray", on);
 		return () => {
 			window.removeEventListener("dw-tray", on);
-			window.clearTimeout(trayOpenTimer.current);
+			window.clearTimeout(slideOpenTimer.current);
 		};
 	}, [layout, editing]);
+	useEffect(() => {
+		if (!slide || slide.closing || !grid) return;
+		const found = findItem(slide.id);
+		if (!found || editing) {
+			setSlide(null);
+			return;
+		}
+		const place = placeOf(grid, found.side, found.item);
+		const itemTop = window.innerHeight - grid.pad - grid.cell;
+		const expand = found.item.options?.tray?.expand !== "off";
+		let wasOn = false;
+		let lastY = Infinity;
+		const move = (e: PointerEvent) => {
+			const x = e.clientX;
+			const y = e.clientY;
+			const rising = y < lastY;
+			lastY = y;
+			const r = slideEl.current?.getBoundingClientRect();
+			const onButton = x >= place.left - 4 && x <= place.left + place.width + 4 && y >= itemTop - 4;
+			const onApps = !!r && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 2 && y <= r.bottom + 6;
+			// Between the button and the apps.
+			const between = !!r && y >= r.top - 2 && x >= Math.min(place.left, r.left) && x <= Math.max(place.left + place.width, r.right);
+			// Up off the top edge, from the apps: the whole tray.
+			if (expand && r && wasOn && rising && x >= r.left - 6 && x <= r.right + 6 && y < r.top + 3 && y >= r.top - 22) {
+				keepTray();
+				setMenu(null);
+				setSlide(null);
+				setTrayPop({ id: slide.id, side: found.side, from: r });
+				return;
+			}
+			wasOn = onApps;
+			if (onButton || onApps || between) {
+				keepSlide();
+				reveal(found.side);
+			} else closeSlide();
+		};
+		const out = () => closeSlide();
+		const opened = listen<string>("tray-menu-open", () => {
+			slidePinned.current = true;
+			keepSlide();
+		});
+		const ended = listen<string>("tray-interaction-end", () => {
+			slidePinned.current = false;
+			closeSlide();
+		});
+		window.addEventListener("pointermove", move);
+		document.documentElement.addEventListener("pointerleave", out);
+		return () => {
+			window.removeEventListener("pointermove", move);
+			document.documentElement.removeEventListener("pointerleave", out);
+			void opened.then((f) => f());
+			void ended.then((f) => f());
+			slidePinned.current = false;
+		};
+	}, [slide?.id, slide?.closing, grid, layout, editing]);
+	// Its side's smart widgets go again once it's closed (unless pointed at).
+	const lastSlideSide = useRef<Side | null>(null);
+	useEffect(() => {
+		if (slide) lastSlideSide.current = slide.side;
+		else if (lastSlideSide.current) {
+			leave(lastSlideSide.current);
+			lastSlideSide.current = null;
+		}
+	}, [slide]);
+
 	useEffect(() => {
 		if (!trayPop || !grid) return;
 		const found = findItem(trayPop.id);
@@ -524,7 +652,10 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 			// The tray, and the gap down to the shelf.
 			const onTray = !!r && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= bandTop + 2;
 			const onWidget = x >= place.left - 4 && x <= place.left + place.width + 4 && y >= bandTop - 2;
-			return onTray || onWidget;
+			// The slide-out it grew from, up to the tray.
+			const from = trayPop.from;
+			const onFrom = !!from && x >= from.left - 6 && x <= from.right + 6 && y >= bandTop - 4 && y <= from.bottom + 6;
+			return onTray || onWidget || onFrom;
 		};
 		const move = (e: PointerEvent) => {
 			if (inside(e.clientX, e.clientY)) {
@@ -598,6 +729,7 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 			setMenu(null);
 			setEditing(false);
 			if (!trayPinned.current) setTrayPop(null);
+			if (!slidePinned.current) setSlide(null);
 		});
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
@@ -606,8 +738,9 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 				setDrag(null);
 				return;
 			}
-			if (trayPopRef.current) {
+			if (trayPopRef.current || slideRef.current) {
 				setTrayPop(null);
+				setSlide(null);
 				return;
 			}
 			setMenu(null);
@@ -1002,6 +1135,35 @@ Array.from({ length: usable(side) }, (_, cell) => {
 				</div>
 			)}
 
+			{/* A tray widget's quick apps, slid out beside it */}
+			{slide &&
+				tray &&
+				(() => {
+					const found = findItem(slide.id);
+					if (!found) return null;
+					const place = placeOf(grid, found.side, found.item);
+					const apps = quickApps(tray, readFavourites(found.item.options?.tray));
+					const width = apps.length ? apps.length * SLIDE_APP + (apps.length - 1) * SLIDE_GAP + 2 * SLIDE_PAD : 120;
+					// To the right, or to the left where the screen ends first.
+					const right = place.left + place.width + SLIDE_OFFSET + width <= window.innerWidth - 6;
+					const left = right ? place.left + place.width + SLIDE_OFFSET : place.left - SLIDE_OFFSET - width;
+					const expand = found.item.options?.tray?.expand !== "off";
+					return (
+						<div
+							ref={slideEl}
+							className={`dw-slide dw-slide--${right ? "right" : "left"}${slide.closing ? " is-closing" : ""}`}
+							style={{ left, width, height: grid.cell, bottom: grid.pad }}
+						>
+							{expand && <div className="dw-slide-grip" title="Move up for the whole tray" />}
+							{apps.length ? (
+								apps.map((icon) => <QuickApp key={icon.id} icon={icon} label={tray.labels.get(icon.id) ?? icon.name} />)
+							) : (
+								<span className="dw-slide-empty">No tray apps</span>
+							)}
+						</div>
+					);
+				})()}
+
 			{/* A tray widget's tray, above it */}
 			{trayPop &&
 				(() => {
@@ -1043,7 +1205,7 @@ Array.from({ length: usable(side) }, (_, cell) => {
 								? `Group: ${menuItem.widgets.map((k) => widgetInfo(k)?.label).join(", ")}`
 								: widgetInfo(menuKind)?.label}
 						</div>
-						<div className="dw-menu-row">
+						<div className="dw-menu-row" hidden={menuItem.widgets.length === 1 && menuKind === "tray"}>
 							{(["small", "wide", "large"] as WidgetSize[]).map((size) => (
 								<button
 									type="button"
@@ -1109,8 +1271,21 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 								};
 								return (
 									<>
-										<div className="dw-menu-label">Quick apps beside it (up to {QUICK_APPS}, in order)</div>
-										{menuItem.size === "small" && <div className="dw-menu-hint">Shown when Wide or Large.</div>}
+										<div className="dw-menu-label">Moving up off the slide-out</div>
+										<div className="dw-menu-row">
+											{(["on", "off"] as const).map((value) => (
+												<button
+													type="button"
+													key={value}
+													className={`dw-seg${(menuItem.options?.tray?.expand === "off" ? "off" : "on") === value ? " is-on" : ""}`}
+													title={value === "on" ? "Opens the whole tray" : "Does nothing (click the button for the tray)"}
+													onClick={() => setOption(menu.side, menuItem, "tray", "expand", value)}
+												>
+													{value === "on" ? "Opens the tray" : "Off"}
+												</button>
+											))}
+										</div>
+										<div className="dw-menu-label">Quick apps that slide out (up to {QUICK_APPS}, in order)</div>
 										<div className="dw-fav-list">
 											{rows.length === 0 && <div className="dw-menu-hint">No apps in the tray right now.</div>}
 											{rows.map((key) => {

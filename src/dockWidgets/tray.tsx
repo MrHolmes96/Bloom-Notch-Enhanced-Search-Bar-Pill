@@ -12,14 +12,14 @@ import {
 	type TrayIconInfo,
 	type TrayState
 } from "../trayLayout";
-import type { WidgetSize } from "./model";
 
 /**
- * The tray widget beside the dock: a tray button that opens the system tray
- * above it when pointed at (or clicked), and, wide or large, three of the
- * tray's apps beside it to reach in one click: the favourites picked in its
- * menu that are running, then the next icons in the tray's order. They work
- * as in the tray: click, double click, right-click for the app's own menu.
+ * The tray widget beside the dock: a tray button. Pointed at, three of the
+ * tray's apps slide out beside it (the favourites picked in its menu that are
+ * running, then the next icons in the tray's order), working as in the tray:
+ * click, double click, right-click for the app's own menu. Clicked, the whole
+ * tray opens above it. The slide-out is drawn by DockWidgets (it reaches past
+ * the widget).
  */
 
 export interface TrayData {
@@ -29,7 +29,7 @@ export interface TrayData {
 	labels: Map<string, string>;
 }
 
-/** How many apps the wide and large widget show beside the tray button. */
+/** How many apps slide out beside the tray button. */
 export const QUICK_APPS = 3;
 
 /** The tray, live, while a tray widget is placed. */
@@ -151,26 +151,14 @@ function TrayGlyph({ size }: { size: number }) {
 	);
 }
 
-export function TrayWidget({
-	id,
-	size,
-	options,
-	tray
-}: {
-	id: string;
-	size: WidgetSize;
-	options: Record<string, string> | undefined;
-	tray: TrayData | null;
-}) {
-	const favourites = readFavourites(options);
-	const quick = size === "small" || !tray ? [] : quickApps(tray, favourites);
+export function TrayWidget({ id, tray }: { id: string; tray: TrayData | null }) {
 	const count = tray?.shown.length ?? 0;
 	return (
-		<div className={`dw-tray dw-tray--${size}`}>
+		<div className="dw-tray">
 			<button
 				type="button"
 				className="dw-tray-button"
-				title="System tray"
+				title="System tray: point for your quick apps, click for the whole tray"
 				onPointerEnter={() => sayTray(id, "hover")}
 				onPointerLeave={() => sayTray(id, "leave")}
 				onClick={(e) => {
@@ -178,34 +166,34 @@ export function TrayWidget({
 					sayTray(id, "toggle");
 				}}
 			>
-				<TrayGlyph size={size === "large" ? 18 : 16} />
-				{size === "small" && count > 0 && <span className="dw-tray-count">{count}</span>}
+				<TrayGlyph size={18} />
+				{count > 0 && <span className="dw-tray-count">{count}</span>}
 			</button>
-			{quick.map((icon) => {
-				const label = tray?.labels.get(icon.id) ?? icon.name;
-				return (
-					<button
-						type="button"
-						key={icon.id}
-						className="dw-tray-app"
-						title={`${label}${icon.tooltip && icon.tooltip !== label ? ` (${icon.tooltip})` : ""}: click to open, right-click for its menu`}
-						onClick={(e) => {
-							e.stopPropagation();
-							// The second click of a double click is the icon's double click.
-							const command = e.detail >= 2 ? "double_click_tray_icon" : "activate_tray_icon";
-							void invoke(command, { trayId: icon.id }).catch(() => {});
-						}}
-						onContextMenu={(e) => {
-							// The app's own menu, not the widget's.
-							e.preventDefault();
-							e.stopPropagation();
-							void invoke("show_tray_context_menu", { trayId: icon.id }).catch(() => {});
-						}}
-					>
-						<TrayIconImage icon={icon} label={label} className="dw-tray-app-icon" />
-					</button>
-				);
-			})}
 		</div>
+	);
+}
+
+/** A tray app in the slide-out: as in the tray. */
+export function QuickApp({ icon, label }: { icon: TrayIconInfo; label: string }) {
+	return (
+		<button
+			type="button"
+			className="dw-slide-app"
+			title={`${label}${icon.tooltip && icon.tooltip !== label ? ` (${icon.tooltip})` : ""}: click to open, right-click for its menu`}
+			onClick={(e) => {
+				e.stopPropagation();
+				// The second click of a double click is the icon's double click.
+				const command = e.detail >= 2 ? "double_click_tray_icon" : "activate_tray_icon";
+				void invoke(command, { trayId: icon.id }).catch(() => {});
+			}}
+			onContextMenu={(e) => {
+				// The app's own menu, not the widget's.
+				e.preventDefault();
+				e.stopPropagation();
+				void invoke("show_tray_context_menu", { trayId: icon.id }).catch(() => {});
+			}}
+		>
+			<TrayIconImage icon={icon} label={label} className="dw-slide-icon" />
+		</button>
 	);
 }
