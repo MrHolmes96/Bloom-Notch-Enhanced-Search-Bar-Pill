@@ -153,6 +153,22 @@ pub fn shelf_drag_icon() -> Option<String> {
 
 /// The dock page's widget shelves, where they are now (none when there are
 /// no widgets or they are hidden).
+/// Where the pointer is, in the calling window's CSS pixels from its top left,
+/// for a page that must know without a pointer event: a window that lets the
+/// pointer through (Bloom's are, off their parts) gets none, and the one it
+/// gets on becoming so ("left") can come while the pointer is still on it.
+#[tauri::command]
+pub async fn pointer_in_window(window: tauri::Window) -> Option<(f64, f64)> {
+    let mut cursor = windows::Win32::Foundation::POINT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut cursor) }.ok()?;
+    let origin = window.inner_position().ok()?;
+    let scale = window.scale_factor().ok()?;
+    Some((
+        (cursor.x - origin.x) as f64 / scale,
+        (cursor.y - origin.y) as f64 / scale,
+    ))
+}
+
 #[tauri::command]
 pub async fn set_dock_widget_rects(rects: Vec<IntRect>) {
     if let Ok(mut r) = WIDGET_RECTS.lock() {

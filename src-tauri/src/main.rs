@@ -360,6 +360,7 @@ fn main() {
             startup_timing::startup_mark,
             download_details::download_details,
             commands::set_dock_widget_rects,
+            commands::pointer_in_window,
             perf_log::perf_note,
             services::media_now,
             quick_settings::quick_settings_state,

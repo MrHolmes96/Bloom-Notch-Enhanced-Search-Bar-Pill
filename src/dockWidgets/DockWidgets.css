@@ -742,7 +742,9 @@
 	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 	pointer-events: auto;
 	z-index: 11;
-	animation: dw-slide-right 0.18s cubic-bezier(0.32, 0.72, 0, 1) both;
+	/* Clipped only while it slides out (not after: the grip shows above it). */
+	animation: dw-slide-right 0.18s cubic-bezier(0.32, 0.72, 0, 1) backwards;
+	overflow: visible;
 }
 
 .dw-slide--left {
@@ -813,8 +815,8 @@
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 36px;
-	height: 32px;
+	width: 32px;
+	height: 30px;
 	padding: 0;
 	border: 0;
 	border-radius: 9px;
@@ -834,23 +836,23 @@
 }
 
 .dw-slide-icon {
-	width: 24px;
-	height: 24px;
+	width: 20px;
+	height: 20px;
 	object-fit: contain;
 	pointer-events: none;
 }
 
-/* The top edge: moving up off it opens the whole tray. */
+/* The grip above it: pointing at it opens the whole tray. */
 .dw-slide-grip {
 	position: absolute;
-	top: 3px;
 	left: 50%;
-	width: 22px;
-	height: 3px;
-	margin-left: -11px;
+	width: 26px;
+	height: 4px;
+	margin-left: -13px;
 	border-radius: 2px;
-	background: var(--bloom-text-muted, rgba(255, 255, 255, 0.35));
-	opacity: 0.6;
+	background: var(--bloom-text, white);
+	opacity: 0.55;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 	pointer-events: none;
 }
 

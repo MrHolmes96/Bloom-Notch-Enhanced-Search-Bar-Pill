@@ -86,10 +86,19 @@ const TRAY_WIDTH = 350;
 const SLIDE_HOVER_MS = 120;
 const SLIDE_GRACE_MS = 350;
 const SLIDE_OUT_MS = 140;
-const SLIDE_APP = 36;
+const SLIDE_APP = 32;
 const SLIDE_GAP = 4;
 const SLIDE_PAD = 4;
 const SLIDE_OFFSET = 4;
+/** The grip above the slide-out (pointing at it opens the whole tray): how far above, how far either side of its middle it reaches. */
+const SLIDE_GRIP_ABOVE = 9;
+const SLIDE_GRIP_REACH = 22;
+
+/** How often Windows is asked where the pointer is, while a tray or slide-out is open. */
+const POINTER_POLL_MS = 250;
+
+/** Where the pointer is in this window (Windows asked), or null. */
+const pointerNow = () => invoke<[number, number] | null>("pointer_in_window").catch(() => null);
 
 /** The dock's height at rest, kept so the grid is right from the first frame (a cache, not a setting). */
 const REST_HEIGHT_KEY = "bloom-dock-widgets-rest-height";
@@ -477,11 +486,16 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 				else leave(side);
 			}
 		};
-		// The window lets the pointer through once it's off every shelf.
-		const out = () => {
-			leave("left");
-			leave("right");
-		};
+		// The window lets the pointer through once it's off every shelf (and
+		// says "left", which can also come while it's still on one): where
+		// the pointer really is decides.
+		const out = () =>
+			void pointerNow().then((p) => {
+				for (const side of ["left", "right"] as Side[]) {
+					if (p && over(side, p[0], p[1])) reveal(side);
+					else leave(side);
+				}
+			});
 		window.addEventListener("pointermove", move);
 		document.documentElement.addEventListener("pointerleave", out);
 		return () => {
@@ -583,46 +597,51 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		const place = placeOf(grid, found.side, found.item);
 		const itemTop = window.innerHeight - grid.pad - grid.cell;
 		const expand = found.item.options?.tray?.expand !== "off";
-		let wasOn = false;
-		let lastY = Infinity;
-		const move = (e: PointerEvent) => {
-			const x = e.clientX;
-			const y = e.clientY;
-			const rising = y < lastY;
-			lastY = y;
+		const id = slide.id;
+		// Where the pointer is decides, whether it moved (an event) or not
+		// (Windows asked, a few times a second): open while it's on the button,
+		// the apps or between; the whole tray when it's on the grip above them.
+		const decide = (x: number, y: number) => {
 			const r = slideEl.current?.getBoundingClientRect();
-			const onButton = x >= place.left - 4 && x <= place.left + place.width + 4 && y >= itemTop - 4;
-			const onApps = !!r && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 2 && y <= r.bottom + 6;
-			// Between the button and the apps.
-			const between = !!r && y >= r.top - 2 && x >= Math.min(place.left, r.left) && x <= Math.max(place.left + place.width, r.right);
-			// Up off the top edge, from the apps: the whole tray.
-			if (expand && r && wasOn && rising && x >= r.left - 6 && x <= r.right + 6 && y < r.top + 3 && y >= r.top - 22) {
-				keepTray();
-				setMenu(null);
-				setSlide(null);
-				setTrayPop({ id: slide.id, side: found.side, from: r });
-				return;
+			if (expand && r) {
+				const middle = r.left + r.width / 2;
+				if (Math.abs(x - middle) <= SLIDE_GRIP_REACH && y >= r.top - SLIDE_GRIP_ABOVE - 8 && y <= r.top + 2) {
+					keepTray();
+					setMenu(null);
+					setSlide(null);
+					setTrayPop({ id, side: found.side, from: r });
+					return;
+				}
 			}
-			wasOn = onApps;
+			const onButton = x >= place.left - 4 && x <= place.left + place.width + 4 && y >= itemTop - 4;
+			const onApps = !!r && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 8;
+			const between = !!r && y >= r.top - 2 && x >= Math.min(place.left, r.left) && x <= Math.max(place.left + place.width, r.right);
 			if (onButton || onApps || between) {
 				keepSlide();
 				reveal(found.side);
 			} else closeSlide();
 		};
-		const out = () => closeSlide();
+		const check = () =>
+			void pointerNow().then((p) => {
+				if (p) decide(p[0], p[1]);
+				else closeSlide();
+			});
+		const move = (e: PointerEvent) => decide(e.clientX, e.clientY);
+		const timer = window.setInterval(check, POINTER_POLL_MS);
 		const opened = listen<string>("tray-menu-open", () => {
 			slidePinned.current = true;
 			keepSlide();
 		});
 		const ended = listen<string>("tray-interaction-end", () => {
 			slidePinned.current = false;
-			closeSlide();
+			check();
 		});
 		window.addEventListener("pointermove", move);
-		document.documentElement.addEventListener("pointerleave", out);
+		document.documentElement.addEventListener("pointerleave", check);
 		return () => {
 			window.removeEventListener("pointermove", move);
-			document.documentElement.removeEventListener("pointerleave", out);
+			document.documentElement.removeEventListener("pointerleave", check);
+			window.clearInterval(timer);
 			void opened.then((f) => f());
 			void ended.then((f) => f());
 			slidePinned.current = false;
@@ -657,18 +676,26 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 			const onFrom = !!from && x >= from.left - 6 && x <= from.right + 6 && y >= bandTop - 4 && y <= from.bottom + 6;
 			return onTray || onWidget || onFrom;
 		};
-		const move = (e: PointerEvent) => {
-			if (inside(e.clientX, e.clientY)) {
+		const decide = (x: number, y: number) => {
+			if (inside(x, y)) {
 				keepTray();
 				reveal(found.side);
 			} else closeTraySoon();
 		};
-		const out = () => closeTraySoon();
+		const move = (e: PointerEvent) => decide(e.clientX, e.clientY);
+		// Where the pointer really is, when it doesn't move or the window says "left".
+		const check = () =>
+			void pointerNow().then((p) => {
+				if (p) decide(p[0], p[1]);
+				else closeTraySoon();
+			});
+		const timer = window.setInterval(check, POINTER_POLL_MS);
 		window.addEventListener("pointermove", move);
-		document.documentElement.addEventListener("pointerleave", out);
+		document.documentElement.addEventListener("pointerleave", check);
 		return () => {
 			window.removeEventListener("pointermove", move);
-			document.documentElement.removeEventListener("pointerleave", out);
+			document.documentElement.removeEventListener("pointerleave", check);
+			window.clearInterval(timer);
 			keepTray();
 		};
 	}, [trayPop, grid, layout, editing]);
@@ -1154,7 +1181,7 @@ Array.from({ length: usable(side) }, (_, cell) => {
 							className={`dw-slide dw-slide--${right ? "right" : "left"}${slide.closing ? " is-closing" : ""}`}
 							style={{ left, width, height: grid.cell, bottom: grid.pad }}
 						>
-							{expand && <div className="dw-slide-grip" title="Move up for the whole tray" />}
+							{expand && <div className="dw-slide-grip" style={{ top: -SLIDE_GRIP_ABOVE }} />}
 							{apps.length ? (
 								apps.map((icon) => <QuickApp key={icon.id} icon={icon} label={tray.labels.get(icon.id) ?? icon.name} />)
 							) : (
