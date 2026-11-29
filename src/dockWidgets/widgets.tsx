@@ -271,7 +271,7 @@ export function Widget({
 			);
 		}
 		case "tray":
-			return <TrayWidget id={id} tray={data.tray} />;
+			return <TrayWidget id={id} tray={data.tray} options={options} />;
 		case "media": {
 			const art = media?.artwork?.[0];
 			const playing = !!media?.is_playing;

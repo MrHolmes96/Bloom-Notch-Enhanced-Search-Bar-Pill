@@ -140,7 +140,8 @@ export function sayTray(id: string, action: "hover" | "toggle" | "leave") {
 	window.dispatchEvent(new CustomEvent("dw-tray", { detail: { id, action } }));
 }
 
-function TrayGlyph({ size }: { size: number }) {
+/** The tray's glyph, as on the dock's tray widget and the notch's. */
+export function TrayGlyph({ size }: { size: number }) {
 	return (
 		<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round">
 			<rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -151,8 +152,17 @@ function TrayGlyph({ size }: { size: number }) {
 	);
 }
 
-export function TrayWidget({ id, tray }: { id: string; tray: TrayData | null }) {
-	const count = tray?.shown.length ?? 0;
+export function TrayWidget({
+	id,
+	tray,
+	options
+}: {
+	id: string;
+	tray: TrayData | null;
+	options: Record<string, string> | undefined;
+}) {
+	// How many icons the tray holds, unless turned off in its menu.
+	const count = options?.count === "off" ? 0 : (tray?.shown.length ?? 0);
 	return (
 		<div className="dw-tray">
 			<button

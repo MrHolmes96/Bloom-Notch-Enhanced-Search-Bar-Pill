@@ -669,7 +669,16 @@
 	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.5));
 }
 
-/* ---- the tray widget: its button */
+/* ---- the tray widget: its button, sized to the cell (whatever the dock's
+   height), with room for its count inside the widget */
+.dw-face:has(.dw-tray) {
+	padding: 0;
+}
+
+.dw-item:has(.dw-tray) {
+	overflow: visible;
+}
+
 .dw-tray {
 	display: grid;
 	place-items: center;
@@ -681,8 +690,8 @@
 	position: relative;
 	display: grid;
 	place-items: center;
-	width: 32px;
-	height: 32px;
+	width: min(32px, calc(100% - 8px));
+	height: min(32px, calc(100% - 8px));
 	padding: 0;
 	border: 0;
 	border-radius: 9px;
@@ -705,22 +714,24 @@
 	font-weight: 600;
 }
 
-/* How many icons the tray holds. */
+/* How many icons the tray holds: a bubble on the button's corner. */
 .dw-tray-count {
 	position: absolute;
-	top: 0;
-	right: -3px;
-	min-width: 13px;
-	height: 13px;
-	padding: 0 3px;
+	top: -4px;
+	right: -5px;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
 	box-sizing: border-box;
-	border-radius: 7px;
+	border-radius: 8px;
 	background: var(--windows-accent, #0078d4);
+	box-shadow: 0 0 0 2px var(--bloom-bg, rgba(0, 0, 0, 0.85));
 	color: #fff;
-	font-size: 9px;
+	font-size: 9.5px;
 	font-weight: 700;
-	line-height: 13px;
+	line-height: 15px;
 	text-align: center;
+	pointer-events: none;
 }
 
 /* While editing a widget is dragged, not clicked through. */

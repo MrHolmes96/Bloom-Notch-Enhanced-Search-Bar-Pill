@@ -1298,6 +1298,19 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 								};
 								return (
 									<>
+										<div className="dw-menu-label">How many icons (on the button)</div>
+										<div className="dw-menu-row">
+											{(["on", "off"] as const).map((value) => (
+												<button
+													type="button"
+													key={value}
+													className={`dw-seg${(menuItem.options?.tray?.count === "off" ? "off" : "on") === value ? " is-on" : ""}`}
+													onClick={() => setOption(menu.side, menuItem, "tray", "count", value)}
+												>
+													{value === "on" ? "Show" : "Hide"}
+												</button>
+											))}
+										</div>
 										<div className="dw-menu-label">Moving up off the slide-out</div>
 										<div className="dw-menu-row">
 											{(["on", "off"] as const).map((value) => (

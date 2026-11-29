@@ -33,6 +33,8 @@ import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
 import { TrayPanel, trayPanelHeight } from "./components/TrayPanel";
+import { TrayGlyph, useTray } from "./dockWidgets/tray";
+import { useStoredFlag, useStoredString } from "./settings/useStoredSetting";
 import { KeyboardLayoutMenu } from "./components/KeyboardLayoutMenu";
 import {
 	BlitzitPanel,
@@ -2328,8 +2330,14 @@ function App() {
 		setIsOpen(true);
 		setBloomMode(view);
 	};
-	// The tray status widget opens the tray once the pointer rests on it.
+	// The tray status widget opens the tray once the pointer rests on it, or
+	// only when clicked (Settings > Notch > Widgets), and can show how many
+	// icons the tray holds.
 	const trayHoverRef = useRef(0);
+	const [trayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
+	const [trayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
+	const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.right.includes("tray");
+	const notchTray = useTray(trayWidgetPlaced && trayCountShown);
 
 	const lastPanelRef = useRef(lastPanel);
 	lastPanelRef.current = lastPanel;
@@ -2936,9 +2944,10 @@ function App() {
 					<div
 						className="passive-feature passive-feature--tray"
 						key="tray"
-						title="System tray: point at it or click to open"
+						title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
 						onMouseEnter={() => {
 							window.clearTimeout(trayHoverRef.current);
+							if (trayOpensOn === "click") return;
 							trayHoverRef.current = window.setTimeout(() => openNotch("tray"), 280);
 						}}
 						onMouseLeave={() => window.clearTimeout(trayHoverRef.current)}
@@ -2948,7 +2957,10 @@ function App() {
 							openNotch("tray");
 						}}
 					>
-						<TrayIcon />
+						<TrayGlyph size={14} />
+						{trayCountShown && notchTray && notchTray.shown.length > 0 && (
+							<span className="passive-tray-count">{notchTray.shown.length}</span>
+						)}
 					</div>
 				);
 			case "net":

@@ -13,6 +13,8 @@ import {
 	Archive,
 	MousePointer2,
 	Send,
+	LayoutGrid,
+	Hash,
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
@@ -121,6 +123,9 @@ export function NotchTab({
 	const musicRest =
 		musicRestRaw === "widgets" || musicRestRaw === "compact" ? musicRestRaw : "player";
 	const [shelfLocalSend, setShelfLocalSend] = useStoredFlag("bloom-shelf-localsend", true);
+	// The tray status widget (App.tsx): opens on hover or on click; its count.
+	const [trayOpensOn, setTrayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
+	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
 		"10"
@@ -436,6 +441,45 @@ export function NotchTab({
 					</SettingRow>
 					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
 				</div>
+				{[...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
+					<>
+						<div className="setting-group-label">Tray Widget</div>
+						<div className="setting-group">
+							<SettingRow
+								icon={LayoutGrid}
+								label="Tray Opens"
+								desc={
+									trayOpensOn === "click"
+										? "Only when you click the tray widget"
+										: "When you point at the tray widget for a moment (or click it)"
+								}
+							>
+								<select
+									className="settings-select"
+									value={trayOpensOn === "click" ? "click" : "hover"}
+									onChange={(e) => setTrayOpensOn(e.target.value)}
+								>
+									<option value="hover">On hover</option>
+									<option value="click">On click</option>
+								</select>
+							</SettingRow>
+							<SettingRow
+								icon={Hash}
+								label="Show How Many Tray Icons"
+								desc="A small count on the tray widget"
+							>
+								<label className="toggle-switch">
+									<input
+										type="checkbox"
+										checked={trayCountShown}
+										onChange={(e) => setTrayCountShown(e.target.checked)}
+									/>
+									<span className="slider"></span>
+								</label>
+							</SettingRow>
+						</div>
+					</>
+				)}
 			</>
 		);
 	}
