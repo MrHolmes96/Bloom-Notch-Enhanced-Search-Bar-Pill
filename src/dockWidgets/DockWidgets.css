@@ -668,3 +668,216 @@
 	font-size: 10.5px;
 	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.5));
 }
+
+/* ---- the tray widget: its button, and the quick apps beside it */
+.dw-tray {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 2px;
+	width: calc(100% + 8px);
+	margin: 0 -4px;
+	height: 100%;
+}
+
+.dw-tray--small {
+	justify-content: center;
+}
+
+.dw-tray--large {
+	justify-content: space-evenly;
+	gap: 4px;
+}
+
+.dw-tray-button,
+.dw-tray-app {
+	position: relative;
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 20px;
+	height: 26px;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--bloom-text, white);
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.dw-tray--small .dw-tray-button {
+	width: 30px;
+	height: 30px;
+}
+
+.dw-tray--large .dw-tray-button,
+.dw-tray--large .dw-tray-app {
+	width: 34px;
+	height: 32px;
+}
+
+.dw-tray-button:hover,
+.dw-tray-app:hover {
+	background: rgba(255, 255, 255, 0.12);
+}
+
+/* The button set apart from the apps by a hairline. */
+.dw-tray--wide .dw-tray-button::after,
+.dw-tray--large .dw-tray-button::after {
+	content: "";
+	position: absolute;
+	right: -2px;
+	top: 25%;
+	bottom: 25%;
+	width: 1px;
+	background: var(--bloom-border, rgba(255, 255, 255, 0.16));
+}
+
+.dw-tray-app-icon {
+	width: 16px;
+	height: 16px;
+	object-fit: contain;
+	pointer-events: none;
+}
+
+.dw-tray--large .dw-tray-app-icon {
+	width: 20px;
+	height: 20px;
+}
+
+.dw-tray-letter {
+	display: grid;
+	place-items: center;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.14);
+	font-size: 10px;
+	font-weight: 600;
+}
+
+/* How many icons the tray holds (small widget). */
+.dw-tray-count {
+	position: absolute;
+	top: 0;
+	right: -2px;
+	min-width: 13px;
+	height: 13px;
+	padding: 0 3px;
+	box-sizing: border-box;
+	border-radius: 7px;
+	background: var(--windows-accent, #0078d4);
+	color: #fff;
+	font-size: 9px;
+	font-weight: 700;
+	line-height: 13px;
+	text-align: center;
+}
+
+/* While editing a widget is dragged, not clicked through. */
+.is-editing .dw-tray button {
+	pointer-events: none;
+}
+
+/* ---- a tray widget's tray, above it (the notch's tray panel) */
+.dw-tray-pop {
+	position: absolute;
+	box-sizing: border-box;
+	border-radius: 18px;
+	background: var(--bloom-bg-expanded, rgba(20, 20, 22, 0.96));
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.1));
+	box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+	pointer-events: auto;
+	z-index: 12;
+	overflow: hidden;
+	animation: dw-pop 0.16s ease-out;
+	transition: height 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.dw-tray-pop .qp {
+	top: 0;
+	height: 100%;
+	border-radius: 18px;
+}
+
+@keyframes dw-pop {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+
+.light-mode .dw-tray-pop {
+	background: rgba(250, 250, 252, 0.97);
+}
+
+/* ---- the tray widget's favourites, in its menu */
+.dw-fav-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 184px;
+	overflow-y: auto;
+	padding: 2px 4px 4px;
+}
+
+.dw-fav {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 6px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 11.5px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.dw-fav:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.dw-fav.is-on {
+	border-color: color-mix(in srgb, var(--windows-accent, #60cdff) 60%, transparent);
+	background: color-mix(in srgb, var(--windows-accent, #60cdff) 14%, transparent);
+}
+
+.dw-fav:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.dw-fav-icon {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	object-fit: contain;
+}
+
+.dw-fav-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dw-fav-name em {
+	font-style: normal;
+	opacity: 0.5;
+}
+
+.dw-fav-order {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--windows-accent, #0078d4);
+	color: #fff;
+	font-size: 9.5px;
+	font-weight: 700;
+}

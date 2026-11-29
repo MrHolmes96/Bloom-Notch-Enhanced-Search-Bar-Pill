@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { formatClock } from "../hooks/useClock24h";
 import { speed, type Media, type Metrics, type TodayTasks } from "./data";
+import { TrayWidget, type TrayData } from "./tray";
 import type { WidgetKind, WidgetSize } from "./model";
 
 /** Everything the widgets read, gathered once by DockWidgets. */
@@ -31,6 +32,7 @@ export interface WidgetData {
 	weather: { temperature: number | null; condition: string; icon: ComponentType<any>; city: string; unit: string };
 	media: Media | null;
 	today: TodayTasks | null;
+	tray: TrayData | null;
 	now: Date;
 	h24: boolean;
 }
@@ -268,6 +270,8 @@ export function Widget({
 				</div>
 			);
 		}
+		case "tray":
+			return <TrayWidget id={id} size={size} options={options} tray={data.tray} />;
 		case "media": {
 			const art = media?.artwork?.[0];
 			const playing = !!media?.is_playing;
@@ -407,6 +411,8 @@ function sameFor(kind: WidgetKind, a: WidgetData, b: WidgetData) {
 			return a.media === b.media;
 		case "tasks":
 			return a.today === b.today;
+		case "tray":
+			return a.tray === b.tray;
 		default:
 			// The focus timer and countdown show seconds.
 			return a.now.getTime() === b.now.getTime() && a.h24 === b.h24;

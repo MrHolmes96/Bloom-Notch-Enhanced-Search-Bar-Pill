@@ -164,7 +164,8 @@ export function TrayPanel({
 	onHeightChange,
 	onPinChange
 }: {
-	onBack: () => void;
+	/** Back to the controls (the notch); none beside the dock. */
+	onBack?: () => void;
 	onHeightChange: (height: number) => void;
 	/** Keeps the notch open while an icon's menu or flyout is on screen. */
 	onPinChange?: (pinned: boolean) => void;
@@ -313,9 +314,11 @@ export function TrayPanel({
 	return (
 		<div className="qp" onClick={(e) => e.stopPropagation()}>
 			<div className="qp-header">
-				<button className="qp-icon-btn" onClick={onBack} aria-label="Back to controls">
-					<ChevronLeft />
-				</button>
+				{onBack && (
+					<button className="qp-icon-btn" onClick={onBack} aria-label="Back to controls">
+						<ChevronLeft />
+					</button>
+				)}
 				<span className="qp-title">{editing ? "Hide or Show Icons" : "System Tray"}</span>
 				<button
 					className={`qp-icon-btn${editing ? " is-active" : ""}`}

@@ -738,8 +738,9 @@ unsafe extern "system" fn window_proc(
             TIMER_CHANGED => {
                 let _ = KillTimer(Some(hwnd), TIMER_CHANGED);
                 if let Some(app) = APP.get() {
-                    // Only the notch shows the tray.
+                    // The notch's tray, and the dock's tray widget.
                     let _ = app.emit_to("main", "tray-changed", ());
+                    let _ = app.emit_to("dock", "tray-changed", ());
                 }
             }
             TIMER_RESYNC => {
@@ -1590,6 +1591,7 @@ pub(crate) fn watch_interaction(
             if open && !seen && !pinned {
                 if let Some(app) = APP.get() {
                     let _ = app.emit_to("main", "tray-menu-open", id.clone());
+                    let _ = app.emit_to("dock", "tray-menu-open", id.clone());
                 }
                 announced = true;
             }
@@ -1626,6 +1628,7 @@ pub(crate) fn watch_interaction(
         }
         if pinned || announced {
             if let Some(app) = APP.get() {
+                let _ = app.emit_to("dock", "tray-interaction-end", id.clone());
                 let _ = app.emit_to("main", "tray-interaction-end", id);
             }
         }

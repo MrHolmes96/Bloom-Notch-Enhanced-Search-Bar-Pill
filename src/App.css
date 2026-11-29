@@ -433,6 +433,19 @@ img {
 	color: var(--bloom-text, rgba(255, 255, 255, 0.9));
 }
 
+/* The tray status widget: a target, opening the tray when pointed at. */
+.passive-feature--tray {
+	padding: 3px 5px;
+	margin: -3px -5px;
+	border-radius: 7px;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.passive-feature--tray:hover {
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
+}
+
 .passive-feature .label {
 	font-size: 11px;
 	font-weight: 500;

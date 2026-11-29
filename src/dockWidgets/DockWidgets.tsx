@@ -31,6 +31,8 @@ import {
 	type WidgetSize
 } from "./model";
 import { WidgetFace as Widget, ZONES, readFocus, writeFocus, type WidgetData } from "./widgets";
+import { QUICK_APPS, TrayIconImage, appKey, readFavourites, useTray } from "./tray";
+import { TrayPanel } from "../components/TrayPanel";
 import "./DockWidgets.css";
 
 /**
@@ -71,6 +73,11 @@ const SMART_HIDES: [undefined | "desktop", string, string][] = [
 
 /** How long smart widgets stay after the pointer leaves them. */
 const REVEAL_GRACE_MS = 700;
+
+/** A tray widget's tray: how long its button is pointed at before it opens, how long it stays after the pointer leaves, its width. */
+const TRAY_HOVER_MS = 250;
+const TRAY_GRACE_MS = 450;
+const TRAY_WIDTH = 350;
 
 /** The dock's height at rest, kept so the grid is right from the first frame (a cache, not a setting). */
 const REST_HEIGHT_KEY = "bloom-dock-widgets-rest-height";
@@ -129,6 +136,12 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	const [openGroup, setOpenGroup] = useState<string | null>(null);
 	const pickerRef = useRef<HTMLDivElement | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
+	/** A tray widget's tray, open above it. */
+	const [trayPop, setTrayPop] = useState<{ id: string; side: Side } | null>(null);
+	const trayPopRef = useRef(trayPop);
+	trayPopRef.current = trayPop;
+	const trayRef = useRef<HTMLDivElement | null>(null);
+	const [trayHeight, setTrayHeight] = useState(160);
 	const hovered = useRef<string | null>(null);
 	const wheel = useRef<Record<string, { last: number; distance: number; turned: boolean }>>({});
 
@@ -287,6 +300,8 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	// Once, from when the pointer left (moving on elsewhere doesn't hold it).
 	const leave = (side: Side) => {
 		if (!revealedRef.current[side] || unreveal.current[side]) return;
+		// Not while its tray is open above it.
+		if (trayPopRef.current?.side === side) return;
 		unreveal.current[side] = window.setTimeout(() => {
 			unreveal.current[side] = 0;
 			setRevealed((r) => (r[side] ? { ...r, [side]: false } : r));
@@ -306,6 +321,7 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	const weather = useWeather(placed.has("weather"));
 	const media = useMedia(placed.has("media"));
 	const today = useTodayTasks(placed.has("tasks"));
+	const tray = useTray(placed.has("tray"));
 	const ticking = ["clock", "worldclock", "focus", "date", "countdown", "progress"].some((k) => placed.has(k as WidgetKind));
 	const now = useNow(ticking, 1000);
 	const h24 = useClock24h();
@@ -320,7 +336,7 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		}),
 		[weather.temperature, weather.weatherCondition, weather.weatherIcon, weather.cityName, weather.tempUnit]
 	);
-	const data: WidgetData = { metrics, weather: weatherData, media, today, now, h24 };
+	const data: WidgetData = { metrics, weather: weatherData, media, today, tray, now, h24 };
 
 	// ---- groups: the wheel flips, and a group can turn on its own
 	const flip = (item: Placed, by: number) =>
@@ -444,9 +460,110 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		};
 	}, [shelfRects, grid, hidden, stepAside, covered, editing]);
 
+	// ---- a tray widget's tray: opens above it when its button is pointed at
+	// (a moment) or clicked; stays while the pointer is on it, the button or
+	// between, and while an app's tray menu from it is open; goes a moment
+	// after the pointer leaves.
+	const trayPinned = useRef(false);
+	const trayOpenTimer = useRef(0);
+	const trayCloseTimer = useRef(0);
+	const findItem = (id: string) => {
+		for (const side of ["left", "right"] as Side[]) {
+			const item = layout[side].find((p) => p.id === id);
+			if (item) return { side, item };
+		}
+		return null;
+	};
+	const keepTray = () => {
+		window.clearTimeout(trayCloseTimer.current);
+		trayCloseTimer.current = 0;
+	};
+	const closeTraySoon = () => {
+		if (trayPinned.current || trayCloseTimer.current || !trayPopRef.current) return;
+		trayCloseTimer.current = window.setTimeout(() => {
+			trayCloseTimer.current = 0;
+			setTrayPop(null);
+		}, TRAY_GRACE_MS);
+	};
 	useEffect(() => {
-		if (!editing && !menu) return;
+		const on = (e: Event) => {
+			const { id, action } = (e as CustomEvent<{ id: string; action: "hover" | "toggle" | "leave" }>).detail;
+			window.clearTimeout(trayOpenTimer.current);
+			if (editing || action === "leave") return;
+			const found = findItem(id);
+			if (!found) return;
+			const open = () => {
+				keepTray();
+				setMenu(null);
+				setTrayPop({ id, side: found.side });
+			};
+			if (action === "toggle") {
+				if (trayPopRef.current?.id === id) setTrayPop(null);
+				else open();
+			} else if (trayPopRef.current?.id !== id) {
+				trayOpenTimer.current = window.setTimeout(open, TRAY_HOVER_MS);
+			} else keepTray();
+		};
+		window.addEventListener("dw-tray", on);
+		return () => {
+			window.removeEventListener("dw-tray", on);
+			window.clearTimeout(trayOpenTimer.current);
+		};
+	}, [layout, editing]);
+	useEffect(() => {
+		if (!trayPop || !grid) return;
+		const found = findItem(trayPop.id);
+		if (!found || editing) {
+			setTrayPop(null);
+			return;
+		}
+		const place = placeOf(grid, found.side, found.item);
+		const bandTop = window.innerHeight - (grid.cell + 2 * grid.pad);
+		const inside = (x: number, y: number) => {
+			const r = trayRef.current?.getBoundingClientRect();
+			// The tray, and the gap down to the shelf.
+			const onTray = !!r && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= bandTop + 2;
+			const onWidget = x >= place.left - 4 && x <= place.left + place.width + 4 && y >= bandTop - 2;
+			return onTray || onWidget;
+		};
+		const move = (e: PointerEvent) => {
+			if (inside(e.clientX, e.clientY)) {
+				keepTray();
+				reveal(found.side);
+			} else closeTraySoon();
+		};
+		const out = () => closeTraySoon();
+		window.addEventListener("pointermove", move);
+		document.documentElement.addEventListener("pointerleave", out);
+		return () => {
+			window.removeEventListener("pointermove", move);
+			document.documentElement.removeEventListener("pointerleave", out);
+			keepTray();
+		};
+	}, [trayPop, grid, layout, editing]);
+	// Its side's smart widgets go again once it's closed (unless pointed at).
+	const lastTraySide = useRef<Side | null>(null);
+	useEffect(() => {
+		if (trayPop) lastTraySide.current = trayPop.side;
+		else if (lastTraySide.current) {
+			leave(lastTraySide.current);
+			lastTraySide.current = null;
+		}
+	}, [trayPop]);
+
+	useEffect(() => {
+		if (!editing && !menu && !trayPop) return;
 		const report = () => {
+			if (!menu && trayPop && trayRef.current && grid) {
+				// The tray and the gap below it, down to the shelf.
+				const r = trayRef.current.getBoundingClientRect();
+				const bandTop = window.innerHeight - (grid.cell + 2 * grid.pad);
+				void invoke("set_menu_open", {
+					open: true,
+					rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(bandTop - r.top) }
+				}).catch(() => {});
+				return;
+			}
 			if (menu && menuRef.current) {
 				const r = menuRef.current.getBoundingClientRect();
 				void invoke("set_menu_open", {
@@ -469,9 +586,9 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 			cancelAnimationFrame(frame);
 			window.clearInterval(timer);
 		};
-	}, [editing, menu]);
+	}, [editing, menu, trayPop]);
 	useEffect(() => {
-		if (editing || menu) return;
+		if (editing || menu || trayPop) return;
 		void invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
 	}, [editing, menu]);
 
@@ -480,12 +597,17 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		const off = listen("dock-dismiss-menus", () => {
 			setMenu(null);
 			setEditing(false);
+			if (!trayPinned.current) setTrayPop(null);
 		});
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
 			// A drag first; then the menu and editing.
 			if (dragRef.current) {
 				setDrag(null);
+				return;
+			}
+			if (trayPopRef.current) {
+				setTrayPop(null);
 				return;
 			}
 			setMenu(null);
@@ -880,6 +1002,32 @@ Array.from({ length: usable(side) }, (_, cell) => {
 				</div>
 			)}
 
+			{/* A tray widget's tray, above it */}
+			{trayPop &&
+				(() => {
+					const found = findItem(trayPop.id);
+					if (!found) return null;
+					const place = placeOf(grid, found.side, found.item);
+					const left = Math.max(8, Math.min(window.innerWidth - TRAY_WIDTH - 8, place.left + place.width / 2 - TRAY_WIDTH / 2));
+					return (
+						<div
+							ref={trayRef}
+							className="dw-tray-pop"
+							style={{ left, bottom: bottomBand + 8, width: TRAY_WIDTH, height: trayHeight }}
+							onPointerDown={(e) => e.stopPropagation()}
+						>
+							<TrayPanel
+								onHeightChange={setTrayHeight}
+								onPinChange={(pinned) => {
+									trayPinned.current = pinned;
+									if (pinned) keepTray();
+									else closeTraySoon();
+								}}
+							/>
+						</div>
+					);
+				})()}
+
 			{/* A widget's menu */}
 			{menu && menuItem && menuKind && (
 				<>
@@ -937,6 +1085,64 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 								/>
 							</div>
 						)}
+						{menuKind === "tray" &&
+							(() => {
+								const favourites = readFavourites(menuItem.options?.tray);
+								const running = new Map<string, NonNullable<typeof tray>["icons"][number]>();
+								for (const icon of tray?.icons ?? []) if (!running.has(appKey(icon))) running.set(appKey(icon), icon);
+								const rows = [
+									...favourites,
+									...[...running.keys()].filter((key) => !favourites.includes(key))
+								];
+								const nameOf = (key: string) => {
+									const icon = running.get(key);
+									if (icon) return tray?.labels.get(icon.id) ?? icon.name;
+									// Not running: its program's file name.
+									const file = (key.split("\\").pop() ?? key).replace(/\.exe$/i, "");
+									return file.charAt(0).toUpperCase() + file.slice(1);
+								};
+								const toggle = (key: string) => {
+									const next = favourites.includes(key)
+										? favourites.filter((f) => f !== key)
+										: [...favourites, key].slice(0, QUICK_APPS);
+									setOption(menu.side, menuItem, "tray", "favourites", JSON.stringify(next));
+								};
+								return (
+									<>
+										<div className="dw-menu-label">Quick apps beside it (up to {QUICK_APPS}, in order)</div>
+										{menuItem.size === "small" && <div className="dw-menu-hint">Shown when Wide or Large.</div>}
+										<div className="dw-fav-list">
+											{rows.length === 0 && <div className="dw-menu-hint">No apps in the tray right now.</div>}
+											{rows.map((key) => {
+												const icon = running.get(key);
+												const order = favourites.indexOf(key) + 1;
+												const label = nameOf(key);
+												return (
+													<button
+														type="button"
+														key={key}
+														className={`dw-fav${order ? " is-on" : ""}`}
+														disabled={!order && favourites.length >= QUICK_APPS}
+														onClick={() => toggle(key)}
+													>
+														{icon ? (
+															<TrayIconImage icon={icon} label={label} className="dw-fav-icon" />
+														) : (
+															<span className="dw-fav-icon dw-tray-letter">{label[0]}</span>
+														)}
+														<span className="dw-fav-name">
+															{label}
+															{!icon && <em> not running</em>}
+														</span>
+														{order > 0 && <span className="dw-fav-order">{order}</span>}
+													</button>
+												);
+											})}
+										</div>
+										<div className="dw-menu-hint">A favourite that isn't running: the next app in the tray takes its place.</div>
+									</>
+								);
+							})()}
 						{menuKind === "focus" && (
 							<div className="dw-menu-row">
 								{FOCUS_LENGTHS.map((min) => (

@@ -2328,6 +2328,8 @@ function App() {
 		setIsOpen(true);
 		setBloomMode(view);
 	};
+	// The tray status widget opens the tray once the pointer rests on it.
+	const trayHoverRef = useRef(0);
 
 	const lastPanelRef = useRef(lastPanel);
 	lastPanelRef.current = lastPanel;
@@ -2927,6 +2929,26 @@ function App() {
 					<div className="passive-feature" key="disk" title="Free Disk Space">
 						<HardDrive size={12} strokeWidth={2} />
 						<span className="label">{diskSpace}GB</span>
+					</div>
+				);
+			case "tray":
+				return (
+					<div
+						className="passive-feature passive-feature--tray"
+						key="tray"
+						title="System tray: point at it or click to open"
+						onMouseEnter={() => {
+							window.clearTimeout(trayHoverRef.current);
+							trayHoverRef.current = window.setTimeout(() => openNotch("tray"), 280);
+						}}
+						onMouseLeave={() => window.clearTimeout(trayHoverRef.current)}
+						onClick={(e) => {
+							e.stopPropagation();
+							window.clearTimeout(trayHoverRef.current);
+							openNotch("tray");
+						}}
+					>
+						<TrayIcon />
 					</div>
 				);
 			case "net":
