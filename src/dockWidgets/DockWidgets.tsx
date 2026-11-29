@@ -1171,8 +1171,13 @@ Array.from({ length: usable(side) }, (_, cell) => {
 					const place = placeOf(grid, found.side, found.item);
 					const apps = quickApps(tray, readFavourites(found.item.options?.tray));
 					const width = apps.length ? apps.length * SLIDE_APP + (apps.length - 1) * SLIDE_GAP + 2 * SLIDE_PAD : 120;
-					// To the right, or to the left where the screen ends first.
-					const right = place.left + place.width + SLIDE_OFFSET + width <= window.innerWidth - 6;
+					// The side picked in its menu (Auto: to the right, or to the left
+					// where the screen ends first); a side with no room on screen
+					// gives way to the other.
+					const roomRight = place.left + place.width + SLIDE_OFFSET + width <= window.innerWidth - 6;
+					const roomLeft = place.left - SLIDE_OFFSET - width >= 6;
+					const picked = found.item.options?.tray?.side;
+					const right = picked === "left" ? !roomLeft : picked === "right" ? roomRight || !roomLeft : roomRight;
 					const left = right ? place.left + place.width + SLIDE_OFFSET : place.left - SLIDE_OFFSET - width;
 					const expand = found.item.options?.tray?.expand !== "off";
 					return (
@@ -1232,7 +1237,9 @@ Array.from({ length: usable(side) }, (_, cell) => {
 								? `Group: ${menuItem.widgets.map((k) => widgetInfo(k)?.label).join(", ")}`
 								: widgetInfo(menuKind)?.label}
 						</div>
-						<div className="dw-menu-row" hidden={menuItem.widgets.length === 1 && menuKind === "tray"}>
+						{/* A tray widget on its own is one cell: no sizes. */}
+						{!(menuItem.widgets.length === 1 && menuKind === "tray") && (
+						<div className="dw-menu-row">
 							{(["small", "wide", "large"] as WidgetSize[]).map((size) => (
 								<button
 									type="button"
@@ -1245,6 +1252,7 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 								</button>
 							))}
 						</div>
+						)}
 						{menuKind === "worldclock" && (
 							<select
 								className="dw-select"
@@ -1298,6 +1306,24 @@ disabled={!fits(layout[menu.side], menuItem.cell, size, usable(menu.side), menuI
 								};
 								return (
 									<>
+										<div className="dw-menu-label">Slides out</div>
+										<div className="dw-menu-row">
+											{(["auto", "left", "right"] as const).map((value) => (
+												<button
+													type="button"
+													key={value}
+													className={`dw-seg${(menuItem.options?.tray?.side ?? "auto") === value ? " is-on" : ""}`}
+													title={
+														value === "auto"
+															? "To the right, or to the left near the screen's right edge"
+															: `To the ${value} (the other way if there's no room on screen)`
+													}
+													onClick={() => setOption(menu.side, menuItem, "tray", "side", value)}
+												>
+													{value === "auto" ? "Auto" : value === "left" ? "Left" : "Right"}
+												</button>
+											))}
+										</div>
 										<div className="dw-menu-label">How many icons (on the button)</div>
 										<div className="dw-menu-row">
 											{(["on", "off"] as const).map((value) => (
