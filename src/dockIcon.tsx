@@ -13,11 +13,21 @@ import { memo, useEffect, useState } from "react";
  * what reads as "the same size". A circle fills the square, a full square is
  * drawn at about 89 % of it, and shapes in between in proportion. The result
  * is cached per image.
+ *
+ * The shape is measured by its solid pixels (at least half opaque), so a soft
+ * drop shadow or glow around it doesn't count as icon: apps that ship Mac-style
+ * icons (a tile with a shadow and extra room around it, as Msty's) would
+ * otherwise be drawn a size or two smaller than the rest. The faint pixels
+ * are still drawn, around the shape, as far as the square has room.
  */
 
 const SIZE = 128;
 /** The share of the square a circle covers; every icon is matched to it. */
 const TARGET_COVERAGE = Math.PI / 4;
+/** Alpha above which a pixel is part of the shape (not its shadow or glow). */
+const SOLID = 127;
+/** Alpha above which a pixel is visible at all: the fallback for faint art. */
+const VISIBLE = 16;
 const done = new Map<string, string>();
 const working = new Map<string, Promise<string>>();
 
@@ -49,19 +59,29 @@ function cropToContent(src: string, pixelArt: boolean): Promise<string> {
 		sctx.drawImage(image, 0, 0, width, height);
 		const { data } = sctx.getImageData(0, 0, width, height);
 
-		let minX = width;
-		let minY = height;
-		let maxX = -1;
-		let maxY = -1;
-		for (let y = 0; y < height; y++) {
-			for (let x = 0; x < width; x++) {
-				if (data[(y * width + x) * 4 + 3] > 16) {
-					if (x < minX) minX = x;
-					if (x > maxX) maxX = x;
-					if (y < minY) minY = y;
-					if (y > maxY) maxY = y;
+		const bounds = (threshold: number) => {
+			let minX = width;
+			let minY = height;
+			let maxX = -1;
+			let maxY = -1;
+			for (let y = 0; y < height; y++) {
+				for (let x = 0; x < width; x++) {
+					if (data[(y * width + x) * 4 + 3] > threshold) {
+						if (x < minX) minX = x;
+						if (x > maxX) maxX = x;
+						if (y < minY) minY = y;
+						if (y > maxY) maxY = y;
+					}
 				}
 			}
+			return { minX, minY, maxX, maxY };
+		};
+		// The solid shape; art that is faint all over is measured as it shows.
+		let threshold = SOLID;
+		let { minX, minY, maxX, maxY } = bounds(SOLID);
+		if (maxX < 0) {
+			threshold = VISIBLE;
+			({ minX, minY, maxX, maxY } = bounds(VISIBLE));
 		}
 		if (maxX < 0) return src;
 
@@ -74,7 +94,7 @@ function cropToContent(src: string, pixelArt: boolean): Promise<string> {
 			let left = -1;
 			let right = -1;
 			for (let x = minX; x <= maxX; x++) {
-				if (data[(y * width + x) * 4 + 3] > 16) {
+				if (data[(y * width + x) * 4 + 3] > threshold) {
 					if (left < 0) left = x;
 					right = x;
 				}
@@ -96,16 +116,14 @@ function cropToContent(src: string, pixelArt: boolean): Promise<string> {
 		if (!octx) return src;
 		octx.imageSmoothingEnabled = !pixelArt;
 		octx.imageSmoothingQuality = "high";
+		// The whole picture, placed so its shape is centred at that size: the
+		// shape's soft edge and any shadow around it are kept where they fit.
 		octx.drawImage(
 			source,
-			minX,
-			minY,
-			boxW,
-			boxH,
-			(SIZE - drawW) / 2,
-			(SIZE - drawH) / 2,
-			drawW,
-			drawH
+			(SIZE - drawW) / 2 - minX * scale,
+			(SIZE - drawH) / 2 - minY * scale,
+			width * scale,
+			height * scale
 		);
 		return out.toDataURL("image/png");
 	})()
