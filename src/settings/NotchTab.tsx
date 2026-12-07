@@ -128,6 +128,7 @@ export function NotchTab({
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const [trayBubble, setTrayBubble] = useStoredFlag("bloom-notch-tray-bubble", true);
 	const [trayBubbleSide, setTrayBubbleSide] = useStoredString("bloom-notch-tray-bubble-side", "left");
+	const [trayStyle, setTrayStyle] = useStoredString("bloom-notch-tray-style", "separate");
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
 		"10"
@@ -460,9 +461,13 @@ export function NotchTab({
 							icon={LayoutGrid}
 							label="Tray Widget Side"
 							desc={
-								trayBubbleSide === "right"
-									? "Right of the pill, past the music and Bluetooth bubbles"
-									: "Left of the pill, past the shelf's bubble"
+								trayStyle === "attached"
+									? trayBubbleSide === "right"
+										? "On the notch's right end"
+										: "On the notch's left end"
+									: trayBubbleSide === "right"
+										? "Right of the pill, past the music and Bluetooth bubbles"
+										: "Left of the pill, past the shelf's bubble"
 							}
 						>
 							<select
@@ -472,6 +477,26 @@ export function NotchTab({
 							>
 								<option value="left">Left</option>
 								<option value="right">Right</option>
+							</select>
+						</SettingRow>
+					)}
+					{trayBubble && (
+						<SettingRow
+							icon={LayoutGrid}
+							label="Tray Widget Style"
+							desc={
+								trayStyle === "attached"
+									? "Part of the notch: one notch with the tray at its end"
+									: "A small notch of its own beside the notch"
+							}
+						>
+							<select
+								className="settings-select"
+								value={trayStyle === "attached" ? "attached" : "separate"}
+								onChange={(e) => setTrayStyle(e.target.value)}
+							>
+								<option value="separate">Separate</option>
+								<option value="attached">Part of the notch</option>
 							</select>
 						</SettingRow>
 					)}

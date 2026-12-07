@@ -2413,6 +2413,21 @@ function App() {
 	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
 	const trayBubbleRight = trayBubbleSideSetting === "right";
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
+	// Its style: a small notch of its own beside the pill ("separate"), or part
+	// of the notch ("attached"): the pill's own surface reaches over it, so the
+	// two are one notch with one background, and the pill's content stays put.
+	const [trayStyleSetting] = useStoredString("bloom-notch-tray-style", "separate");
+	const trayAttached = trayStyleSetting === "attached";
+	const [trayBubbleWidth, setTrayBubbleWidth] = useState(36);
+	const trayAttachedWidth = trayAttached && showTrayBubble ? trayBubbleWidth : 0;
+	const trayAttachedLeft = trayBubbleRight ? 0 : trayAttachedWidth;
+	const trayAttachedRight = trayBubbleRight ? trayAttachedWidth : 0;
+	// Attached: flush against the pill's side, as tall as the pill, moving with
+	// its width (the same spring).
+	const trayAttachedPlace = () => ({
+		height: getDynamicHeight(),
+		...(trayBubbleRight ? { marginLeft: getDynamicWidth() / 2 } : { marginRight: getDynamicWidth() / 2 })
+	});
 	// Its distance from the pill's centre, past the bubbles on its side.
 	const trayBubbleOffset = () =>
 		trayBubbleRight
@@ -2429,6 +2444,8 @@ function App() {
 		if (width && width !== shelfBubbleWidth) setShelfBubbleWidth(width);
 		const bt = btBubbleRef.current?.offsetWidth;
 		if (bt && bt !== btBubbleWidth) setBtBubbleWidth(bt);
+		const tray = trayBubbleRef.current?.offsetWidth;
+		if (tray && tray !== trayBubbleWidth) setTrayBubbleWidth(tray);
 	});
 	restingModeRef.current = collapsedMode;
 	bloomModeRef.current = bloomMode;
@@ -3887,7 +3904,13 @@ function App() {
 						cancelHoverIntent();
 						releaseNotchHoverSoon();
 					}}
-					style={{ originY: 0 }}
+					style={
+						{
+							originY: 0,
+							"--tray-reach-start": `${trayAttachedLeft}px`,
+							"--tray-reach-end": `${trayAttachedRight}px`
+						} as React.CSSProperties
+					}
 					transition={{
 						width: { type: "spring", stiffness: 400, damping: 31 },
 						height: { type: "spring", stiffness: 450, damping: 29 },
@@ -4953,8 +4976,8 @@ function App() {
 							aria-label={`Open shelf: ${shelfItems.length} item${shelfItems.length === 1 ? "" : "s"}`}
 							// Anchored at the pill's centre, offset past its left edge.
 							style={{ right: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: 28, marginRight: getDynamicWidth() / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginRight: getDynamicWidth() / 2 + 8 }}
+							initial={{ opacity: 0, scale: 0.4, x: 28, marginRight: getDynamicWidth() / 2 + 8 + trayAttachedLeft }}
+							animate={{ opacity: 1, scale: 1, x: 0, marginRight: getDynamicWidth() / 2 + 8 + trayAttachedLeft }}
 							exit={{ opacity: 0, scale: 0.4, x: 28 }}
 							transition={{
 								type: "spring",
@@ -4982,18 +5005,23 @@ function App() {
 							key="tray-bubble"
 							ref={trayBubbleRef}
 							type="button"
-							className={`activity-bubble tray-bubble ${isImpacted ? "is-edge" : ""} ${isHovered ? "expanded" : ""}`}
+							className={`activity-bubble tray-bubble ${
+								trayAttached ? `is-attached ${trayBubbleRight ? "is-end" : "is-start"}` : isImpacted ? "is-edge" : ""
+							} ${isHovered ? "expanded" : ""}`}
 							aria-label="System tray"
 							title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
 							style={trayBubbleRight ? { left: "50%" } : { right: "50%" }}
-							initial={{
-								opacity: 0,
-								scale: 0.4,
-								x: trayBubbleRight ? -28 : 28,
-								...trayBubbleOffset()
-							}}
-							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset() }}
-							exit={{ opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28 }}
+							initial={
+								trayAttached
+									? { opacity: 0, ...trayAttachedPlace() }
+									: { opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28, ...trayBubbleOffset() }
+							}
+							animate={
+								trayAttached
+									? { opacity: 1, ...trayAttachedPlace() }
+									: { opacity: 1, scale: 1, x: 0, ...trayBubbleOffset() }
+							}
+							exit={trayAttached ? { opacity: 0 } : { opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28 }}
 							transition={{
 								type: "spring",
 								stiffness: 400,
@@ -5009,8 +5037,8 @@ function App() {
 								openPeek("tray", e.currentTarget);
 							}}
 						>
-							{isImpacted && <EdgeSurface edge="top" flares />}
-							<TrayGlyph size={12} />
+							{!trayAttached && isImpacted && <EdgeSurface edge="top" flares />}
+							<TrayGlyph size={trayAttached ? 14 : 12} />
 							{trayCountShown && notchTray && notchTray.shown.length > 0 && (
 								<span>{notchTray.shown.length}</span>
 							)}
@@ -5028,8 +5056,8 @@ function App() {
 							aria-label={mediaInfo.title ? `Open music: ${mediaInfo.title}` : "Open music"}
 							// Anchored at the pill's centre, offset past its right edge.
 							style={{ left: "50%" }}
-							initial={{ opacity: 0, scale: 0.4, x: -28, marginLeft: getDynamicWidth() / 2 + 8 }}
-							animate={{ opacity: 1, scale: 1, x: 0, marginLeft: getDynamicWidth() / 2 + 8 }}
+							initial={{ opacity: 0, scale: 0.4, x: -28, marginLeft: getDynamicWidth() / 2 + 8 + trayAttachedRight }}
+							animate={{ opacity: 1, scale: 1, x: 0, marginLeft: getDynamicWidth() / 2 + 8 + trayAttachedRight }}
 							exit={{ opacity: 0, scale: 0.4, x: -28 }}
 							transition={{
 								type: "spring",
@@ -5075,13 +5103,13 @@ function App() {
 								opacity: 0,
 								scale: 0.4,
 								x: -28,
-								marginLeft: getDynamicWidth() / 2 + 8 + (showMusicBubble ? 42 : 0)
+								marginLeft: getDynamicWidth() / 2 + 8 + trayAttachedRight + (showMusicBubble ? 42 : 0)
 							}}
 							animate={{
 								opacity: 1,
 								scale: 1,
 								x: 0,
-								marginLeft: getDynamicWidth() / 2 + 8 + (showMusicBubble ? 42 : 0)
+								marginLeft: getDynamicWidth() / 2 + 8 + trayAttachedRight + (showMusicBubble ? 42 : 0)
 							}}
 							exit={{ opacity: 0, scale: 0.4, x: -28 }}
 							transition={{

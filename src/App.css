@@ -285,6 +285,51 @@ img {
 	margin-top: 3px;
 }
 
+/* The tray widget as part of the notch: no background of its own (the pill's
+   surface reaches over it, see .bloom > .edge-surface below), the notch's
+   type, and a little room on the pill's side. */
+.activity-bubble.tray-bubble.is-attached {
+	top: 0;
+	box-sizing: border-box;
+	border-radius: 0;
+	gap: 5px;
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.activity-bubble.tray-bubble.is-attached.is-end {
+	padding: 0 13px 0 3px;
+}
+
+.activity-bubble.tray-bubble.is-attached.is-start {
+	padding: 0 3px 0 13px;
+}
+
+.activity-bubble.tray-bubble.is-attached::before {
+	content: none;
+}
+
+.activity-bubble.tray-bubble.is-attached > span {
+	opacity: 0.75;
+}
+
+.activity-bubble.tray-bubble.is-attached:hover > svg,
+.activity-bubble.tray-bubble.is-attached:hover > span {
+	opacity: 1;
+	filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+}
+
+/* The pill's surface reaches past its side over an attached tray widget, so
+   the two are one notch with one background and one pair of flares. */
+.bloom > .edge-surface--top {
+	left: calc(-13px - var(--tray-reach-start, 0px));
+	right: calc(-13px - var(--tray-reach-end, 0px));
+	transition:
+		left 0.32s cubic-bezier(0.2, 0.9, 0.3, 1),
+		right 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
 .activity-bubble:focus-visible {
 	outline: 2px solid var(--bloom-text, white);
 	outline-offset: 2px;
