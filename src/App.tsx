@@ -1,6 +1,6 @@
 import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { readScale, scaleSyncHandlers } from "./uiScale";
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, memo } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -3117,6 +3117,56 @@ function App() {
 	};
 
 	// Render a status widget by ID
+	// The status row's two widget groups get the same width: the wider one's
+	// natural width (its widgets with the row's 10 px gap). The narrower one
+	// spreads its widgets over that width, so both sides match and the space
+	// from each side's inner widget to the clock is the same. The widths are
+	// watched, as the row mounts and changes on its own after the notch renders.
+	const sideRowEls = useRef<{ left: HTMLDivElement | null; right: HTMLDivElement | null }>({
+		left: null,
+		right: null
+	});
+	const [sideNatural, setSideNatural] = useState({ left: 0, right: 0 });
+	const sideRowRefs = useMemo(() => {
+		const natural = (row: HTMLDivElement | null) => {
+			if (!row) return 0;
+			const shown = (Array.from(row.children) as HTMLElement[]).filter((k) => k.offsetWidth > 0);
+			if (shown.length === 0) return 0;
+			// In the row's own pixels, though the notch may be drawn scaled.
+			const zoom = row.offsetWidth ? row.getBoundingClientRect().width / row.offsetWidth : 1;
+			const width = shown.reduce((sum, k) => sum + k.getBoundingClientRect().width, 0) / (zoom || 1);
+			return Math.ceil(width + 10 * (shown.length - 1));
+		};
+		const measure = () => {
+			const next = { left: natural(sideRowEls.current.left), right: natural(sideRowEls.current.right) };
+			setSideNatural((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+		};
+		if (typeof ResizeObserver === "undefined") return { left: () => {}, right: () => {} };
+		const resize = new ResizeObserver(measure);
+		const observeAll = () => {
+			resize.disconnect();
+			for (const row of [sideRowEls.current.left, sideRowEls.current.right]) {
+				if (!row) continue;
+				for (const child of Array.from(row.children)) resize.observe(child);
+			}
+		};
+		const children = new MutationObserver(() => {
+			observeAll();
+			measure();
+		});
+		const attach = (side: "left" | "right") => (el: HTMLDivElement | null) => {
+			sideRowEls.current[side] = el;
+			children.disconnect();
+			for (const row of [sideRowEls.current.left, sideRowEls.current.right]) {
+				if (row) children.observe(row, { childList: true });
+			}
+			observeAll();
+			measure();
+		};
+		return { left: attach("left"), right: attach("right") };
+	}, []);
+	const matchedSideWidth = sideNatural.left && sideNatural.right ? Math.max(sideNatural.left, sideNatural.right) : 0;
+
 	// The tray as an item of the status row (the tray widget's "part of the
 	// notch" style): opens as a quick look, as the bubble does.
 	const renderRowTray = () => (
@@ -3328,11 +3378,7 @@ function App() {
 			return 170 + (settingsVisualizerEnabled ? 30 : 0);
 		}
 		if (bloomMode === "status" && showStatusWidgets) {
-			// Both halves get the room the busier side needs, so the side with
-			// more widgets isn't squeezed while the other has space to spare.
-			const leftCount = shownWidgets.left.length + (rowTrayLeft ? 1 : 0);
-			const rightCount = shownWidgets.right.length + (rowTrayRight ? 1 : 0);
-			const totalWidgets = 2 * Math.max(leftCount, rightCount);
+			const totalWidgets = shownWidgets.left.length + shownWidgets.right.length + (trayInRow ? 1 : 0);
 			return Math.min(200 + totalWidgets * 50, 380) - clock24hTrim;
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
@@ -4107,7 +4153,11 @@ function App() {
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		<div className="passive-features-row">
+																		<div
+																			className={`passive-features-row${matchedSideWidth ? " is-matched" : ""}`}
+																			ref={sideRowRefs.left}
+																			style={matchedSideWidth ? { width: matchedSideWidth } : undefined}
+																		>
 																			{rowTrayLeft && renderRowTray()}
 																			{shownWidgets.left.map(renderStatusWidget)}
 																		</div>
@@ -4275,7 +4325,11 @@ function App() {
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		<div className="passive-features-row">
+																		<div
+																			className={`passive-features-row${matchedSideWidth ? " is-matched" : ""}`}
+																			ref={sideRowRefs.right}
+																			style={matchedSideWidth ? { width: matchedSideWidth } : undefined}
+																		>
 																			{shownWidgets.right.map(renderStatusWidget)}
 																			{rowTrayRight && renderRowTray()}
 																		</div>

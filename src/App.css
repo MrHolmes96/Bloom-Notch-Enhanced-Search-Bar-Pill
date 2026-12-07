@@ -502,33 +502,28 @@ img {
 	gap: 10px;
 }
 
-/* A side's widgets spread evenly over its half, from the notch's edge to the
-   clock: the same space before, between and after them, so each side is
-   balanced in itself and the two sides mirror each other as far as their
-   widgets allow. */
-.passive-features-group {
-	flex: 1;
-	align-self: stretch;
-}
-
-/* Out over the notch's inner padding, so the space from the notch's edge to
-   the first widget is the same as between the widgets. */
-.side-content.left .passive-features-group {
-	margin-left: -12px;
-}
-
-.side-content.right .passive-features-group {
-	margin-right: -12px;
-}
-
+/* Each side's widgets as one group at the notch's end (left group from the
+   left edge, right group from the right edge). Both groups are given the same
+   width, the wider one's natural width, and the narrower one spreads its
+   widgets over it (space-between), so the two sides match and the space from
+   each side's inner widget to the clock is the same. */
 .passive-features-row {
 	display: flex;
 	align-items: center;
-	justify-content: space-evenly;
-	/* The spreading is the spacing: a fixed gap on top would make the space
-	   between widgets bigger than at the ends. */
-	gap: 0;
-	flex: 1;
+	gap: 10px;
+	flex: none;
+}
+
+.passive-features-row.is-matched {
+	justify-content: space-between;
+}
+
+/* A side with a single widget against several on the other: it sits at the
+   group's inner end, so it is as far from the clock as the other side's
+   inner widget is (space-between alone puts it at the left group's outer
+   end). */
+.side-content.left .passive-features-row.is-matched:has(> :only-child) {
+	justify-content: flex-end;
 }
 
 .passive-feature {
