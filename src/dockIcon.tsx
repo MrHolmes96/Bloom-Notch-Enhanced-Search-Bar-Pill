@@ -14,17 +14,22 @@ import { memo, useEffect, useState } from "react";
  * drawn at about 89 % of it, and shapes in between in proportion. The result
  * is cached per image.
  *
- * The shape is measured by its solid pixels (at least half opaque), so a soft
- * drop shadow or glow around it doesn't count as icon: apps that ship Mac-style
- * icons (a tile with a shadow and extra room around it, as Msty's) would
- * otherwise be drawn a size or two smaller than the rest. The faint pixels
- * are still drawn, around the shape, as far as the square has room.
+ * The shape is measured by its opaque pixels, so a drop shadow, glow or dark
+ * rim around it doesn't count as icon: apps that ship Mac-style icons (a tile
+ * with a shadow that is dark and fairly strong right at its edge, as Msty's)
+ * would otherwise be drawn a size or two smaller than the rest, and the rim
+ * can't be seen on a dark dock anyway. Art that is see-through all over (a
+ * glass plate) is measured by its half-opaque pixels instead, then by any
+ * visible ones. The other pixels are still drawn, around the shape, as far as
+ * the square has room.
  */
 
 const SIZE = 128;
 /** The share of the square a circle covers; every icon is matched to it. */
 const TARGET_COVERAGE = Math.PI / 4;
-/** Alpha above which a pixel is part of the shape (not its shadow or glow). */
+/** Alpha above which a pixel is part of the shape (not its shadow, glow or rim). */
+const OPAQUE = 240;
+/** Alpha above which a pixel is solid, for art that is see-through all over. */
 const SOLID = 127;
 /** Alpha above which a pixel is visible at all: the fallback for faint art. */
 const VISIBLE = 16;
@@ -76,14 +81,21 @@ function cropToContent(src: string, pixelArt: boolean): Promise<string> {
 			}
 			return { minX, minY, maxX, maxY };
 		};
-		// The solid shape; art that is faint all over is measured as it shows.
-		let threshold = SOLID;
-		let { minX, minY, maxX, maxY } = bounds(SOLID);
-		if (maxX < 0) {
-			threshold = VISIBLE;
-			({ minX, minY, maxX, maxY } = bounds(VISIBLE));
+		// The opaque shape, unless it is only a small part of what shows (a glyph
+		// on a glass plate): then the solid shape, then everything visible.
+		const visible = bounds(VISIBLE);
+		if (visible.maxX < 0) return src;
+		const span = (b: typeof visible) => Math.max(b.maxX - b.minX + 1, b.maxY - b.minY + 1);
+		let threshold = VISIBLE;
+		let { minX, minY, maxX, maxY } = visible;
+		for (const candidate of [OPAQUE, SOLID]) {
+			const b = bounds(candidate);
+			if (b.maxX >= 0 && span(b) >= span(visible) * 0.7) {
+				threshold = candidate;
+				({ minX, minY, maxX, maxY } = b);
+				break;
+			}
 		}
-		if (maxX < 0) return src;
 
 		const boxW = maxX - minX + 1;
 		const boxH = maxY - minY + 1;
