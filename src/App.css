@@ -247,40 +247,13 @@ img {
 	object-fit: cover;
 }
 
-.activity-bubble.shelf-bubble {
+/* The tray widget is the shelf's bubble one to one: same size, shape and type. */
+.activity-bubble.shelf-bubble,
+.activity-bubble.tray-bubble {
 	padding: 0 9px;
 	font-size: 11px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-}
-
-/* The tray widget: a small notch of its own beside the pill, drawn as the pill
-   is (same height, corners, surface and, when the pill meets the screen's
-   edge, the same flares), so the two read as one piece of the UI. Its height
-   and corners are set from the pill's in App.tsx. */
-.activity-bubble.tray-bubble {
-	--surface-bg: var(--bubble-bg);
-	isolation: isolate;
-	top: 0;
-	box-sizing: border-box;
-	padding: 0 10px;
-	gap: 5px;
-	font-size: 12px;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	transition: --bubble-bg 0.3s ease;
-}
-
-.activity-bubble.tray-bubble::before {
-	content: none;
-}
-
-.activity-bubble.tray-bubble > .edge-surface {
-	position: absolute;
-}
-
-.activity-bubble.tray-bubble .tray-bubble-count {
-	opacity: 0.75;
 }
 
 .activity-bubble:focus-visible {

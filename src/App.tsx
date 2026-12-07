@@ -2413,20 +2413,6 @@ function App() {
 	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
 	const trayBubbleRight = trayBubbleSideSetting === "right";
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
-	// Its shape: a small notch joined to the pill at the top edge, 7/9 of the
-	// resting pill's height (never more than the status row's), with its
-	// corners in the same proportion, so it sits inside the pill's outline.
-	const trayBubbleShape = () => {
-		const height = (Math.min(getDynamicHeight(), 36) * 7) / 9;
-		const radius = height / 2;
-		return {
-			height,
-			borderTopLeftRadius: isImpacted ? 0 : radius,
-			borderTopRightRadius: isImpacted ? 0 : radius,
-			borderBottomLeftRadius: radius,
-			borderBottomRightRadius: radius
-		};
-	};
 	// Its distance from the pill's centre, past the bubbles on its side.
 	const trayBubbleOffset = () =>
 		trayBubbleRight
@@ -5004,10 +4990,9 @@ function App() {
 								opacity: 0,
 								scale: 0.4,
 								x: trayBubbleRight ? -28 : 28,
-								...trayBubbleOffset(),
-								...trayBubbleShape()
+								...trayBubbleOffset()
 							}}
-							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset(), ...trayBubbleShape() }}
+							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset() }}
 							exit={{ opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28 }}
 							transition={{
 								type: "spring",
@@ -5024,10 +5009,9 @@ function App() {
 								openPeek("tray", e.currentTarget);
 							}}
 						>
-							<EdgeSurface edge="top" flares={isImpacted} />
-							<TrayGlyph size={14} />
+							<TrayGlyph size={12} />
 							{trayCountShown && notchTray && notchTray.shown.length > 0 && (
-								<span className="tray-bubble-count">{notchTray.shown.length}</span>
+								<span>{notchTray.shown.length}</span>
 							)}
 						</motion.button>
 					)}
