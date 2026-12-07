@@ -247,12 +247,40 @@ img {
 	object-fit: cover;
 }
 
-.activity-bubble.shelf-bubble,
-.activity-bubble.tray-bubble {
+.activity-bubble.shelf-bubble {
 	padding: 0 9px;
 	font-size: 11px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
+}
+
+/* The tray widget: a small notch of its own beside the pill, drawn as the pill
+   is (same height, corners, surface and, when the pill meets the screen's
+   edge, the same flares), so the two read as one piece of the UI. Its height
+   and corners are set from the pill's in App.tsx. */
+.activity-bubble.tray-bubble {
+	--surface-bg: var(--bubble-bg);
+	isolation: isolate;
+	top: 0;
+	box-sizing: border-box;
+	padding: 0 12px;
+	gap: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	transition: --bubble-bg 0.3s ease;
+}
+
+.activity-bubble.tray-bubble::before {
+	content: none;
+}
+
+.activity-bubble.tray-bubble > .edge-surface {
+	position: absolute;
+}
+
+.activity-bubble.tray-bubble .tray-bubble-count {
+	opacity: 0.75;
 }
 
 .activity-bubble:focus-visible {
@@ -432,42 +460,6 @@ img {
 	align-items: center;
 	gap: 5px;
 	color: var(--bloom-text, rgba(255, 255, 255, 0.9));
-}
-
-/* The tray status widget: a target, opening the tray when pointed at. */
-.passive-feature--tray {
-	padding: 3px 5px;
-	margin: -3px -5px;
-	border-radius: 7px;
-	cursor: pointer;
-	transition: background 0.15s ease;
-}
-
-.passive-feature--tray:hover {
-	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
-}
-
-.passive-feature--tray {
-	position: relative;
-}
-
-/* How many icons the tray holds: a bubble on the glyph's corner. */
-.passive-tray-count {
-	position: absolute;
-	top: -4px;
-	right: -6px;
-	min-width: 13px;
-	height: 13px;
-	padding: 0 3px;
-	box-sizing: border-box;
-	border-radius: 7px;
-	background: var(--windows-accent, #0078d4);
-	color: #fff;
-	font-size: 8.5px;
-	font-weight: 700;
-	line-height: 13px;
-	text-align: center;
-	pointer-events: none;
 }
 
 .passive-feature .label {
@@ -2697,10 +2689,21 @@ img {
 }
 
 /* The Awake status widget: the accent while keeping awake. */
+/* The Awake status widget: a target (click, or point at it for its page). */
 .passive-feature--awake {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	padding: 3px 5px;
+	margin: -3px -5px;
+	border-radius: 7px;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.passive-feature--awake:hover {
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
 }
 
 .passive-feature--awake.is-on {

@@ -27,7 +27,7 @@ import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import type { WidgetConfig } from "./components/StatusWidgetConfig";
+import { knownWidgets, type WidgetConfig } from "./components/StatusWidgetConfig";
 import { EdgeSurface } from "./components/EdgeSurface";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
@@ -1305,7 +1305,7 @@ function App() {
 					try {
 						const parsed = JSON.parse(widgetsVal);
 						if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-							setStatusWidgets(parsed);
+							setStatusWidgets(knownWidgets(parsed));
 						}
 					} catch {}
 				}
@@ -1397,7 +1397,7 @@ function App() {
 				try {
 					const parsed = JSON.parse(value);
 					if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-						setStatusWidgets(parsed);
+						setStatusWidgets(knownWidgets(parsed));
 					}
 				} catch {}
 			},
@@ -2413,6 +2413,15 @@ function App() {
 	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
 	const trayBubbleRight = trayBubbleSideSetting === "right";
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
+	// Its shape: the resting pill's height (never taller than the status row)
+	// and corners, so it reads as a small notch beside it.
+	const trayBubbleShape = () => ({
+		height: Math.min(getDynamicHeight(), 36),
+		borderTopLeftRadius: isImpacted ? 0 : 18,
+		borderTopRightRadius: isImpacted ? 0 : 18,
+		borderBottomLeftRadius: 18,
+		borderBottomRightRadius: 18
+	});
 	// Its distance from the pill's centre, past the bubbles on its side.
 	const trayBubbleOffset = () =>
 		trayBubbleRight
@@ -2463,8 +2472,7 @@ function App() {
 	const trayHoverRef = useRef(0);
 	const [trayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
 	const [trayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
-const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.right.includes("tray");
-	const notchTray = useTray((trayWidgetPlaced || trayBubbleEnabled) && trayCountShown);
+	const notchTray = useTray(trayBubbleEnabled && trayCountShown);
 
 	// A quick look: a page opened from a bubble or a status widget (the
 	// tray) is shown while the pointer is on the notch and closes as it
@@ -3152,26 +3160,6 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 						<span className="label">{diskSpace}GB</span>
 					</div>
 				);
-			case "tray":
-				return (
-					<div
-						className="passive-feature passive-feature--tray"
-						key="tray"
-						title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
-						{...pointToOpen(trayHoverRef, "tray", 280, trayOpensOn !== "click")}
-						onClick={(e) => {
-							e.stopPropagation();
-							window.clearTimeout(trayHoverRef.current);
-							trayHoverRef.current = 0;
-							openPeek("tray");
-						}}
-					>
-						<TrayGlyph size={14} />
-						{trayCountShown && notchTray && notchTray.shown.length > 0 && (
-							<span className="passive-tray-count">{notchTray.shown.length}</span>
-						)}
-					</div>
-				);
 			case "awake": {
 				// Keep awake (a cup, accent while on) and the sleep timer (a moon):
 				// a click turns keep awake on as last set, or off; pointing at it
@@ -3187,7 +3175,7 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 						: null;
 				return (
 					<div
-						className={`passive-feature passive-feature--tray passive-feature--awake${keep ? " is-on" : ""}${timer && !keep ? " is-timer" : ""}`}
+						className={`passive-feature passive-feature--awake${keep ? " is-on" : ""}${timer && !keep ? " is-timer" : ""}`}
 						key="awake"
 						title={
 							(keep ? "Keeping awake: click to stop" : "Keep awake: click to start") +
@@ -5011,9 +4999,10 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 								opacity: 0,
 								scale: 0.4,
 								x: trayBubbleRight ? -28 : 28,
-								...trayBubbleOffset()
+								...trayBubbleOffset(),
+								...trayBubbleShape()
 							}}
-							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset() }}
+							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset(), ...trayBubbleShape() }}
 							exit={{ opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28 }}
 							transition={{
 								type: "spring",
@@ -5030,9 +5019,10 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 								openPeek("tray", e.currentTarget);
 							}}
 						>
-							<TrayGlyph size={13} />
+							<EdgeSurface edge="top" flares={isImpacted} />
+							<TrayGlyph size={14} />
 							{trayCountShown && notchTray && notchTray.shown.length > 0 && (
-								<span>{notchTray.shown.length}</span>
+								<span className="tray-bubble-count">{notchTray.shown.length}</span>
 							)}
 						</motion.button>
 					)}

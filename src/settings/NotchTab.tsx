@@ -447,8 +447,8 @@ export function NotchTab({
 				<div className="setting-group">
 					<SettingRow
 						icon={LayoutGrid}
-						label="Tray Bubble Beside the Notch"
-						desc="A tray button beside the pill, as the shelf's: opens the tray for a quick look"
+						label="Tray Widget"
+						desc="A small notch beside the pill that opens the tray for a quick look"
 					>
 						<label className="toggle-switch">
 							<input type="checkbox" checked={trayBubble} onChange={(e) => setTrayBubble(e.target.checked)} />
@@ -458,7 +458,7 @@ export function NotchTab({
 					{trayBubble && (
 						<SettingRow
 							icon={LayoutGrid}
-							label="Tray Bubble Side"
+							label="Tray Widget Side"
 							desc={
 								trayBubbleSide === "right"
 									? "Right of the pill, past the music and Bluetooth bubbles"
@@ -475,30 +475,7 @@ export function NotchTab({
 							</select>
 						</SettingRow>
 					)}
-					{![...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
-						<SettingRow
-							icon={LayoutGrid}
-							label="Tray as a Status Widget"
-							desc={
-								statusWidgets.left.length < 2 || statusWidgets.right.length < 2
-									? "Inside the pill, with the other status widgets: add it, then move it above if you like"
-									: "Inside the pill: both sides are full (2 each), take one out above first"
-							}
-						>
-							<button
-								type="button"
-								className="settings-button"
-								disabled={statusWidgets.left.length >= 2 && statusWidgets.right.length >= 2}
-								onClick={() => {
-									const side = statusWidgets.left.length < 2 ? "left" : "right";
-									handleWidgetsChange({ ...statusWidgets, [side]: [...statusWidgets[side], "tray"] });
-								}}
-							>
-								Add to the notch
-							</button>
-						</SettingRow>
-					)}
-					{(trayBubble || [...statusWidgets.left, ...statusWidgets.right].includes("tray")) && (
+					{trayBubble && (
 						<>
 							<SettingRow
 								icon={LayoutGrid}

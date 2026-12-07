@@ -13,6 +13,7 @@ import {
 	DEFAULT_ENABLED_FOLDERS
 } from "../dockExtras";
 import type { WidgetConfig } from "./types";
+import { knownWidgets } from "../components/StatusWidgetConfig";
 
 function saveSetting(key: string, value: string) {
 	localStorage.setItem(key, value);
@@ -232,7 +233,7 @@ export function useSettings() {
 				try {
 					const parsed = JSON.parse(widgetsVal);
 					if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-						setStatusWidgets(parsed);
+						setStatusWidgets(knownWidgets(parsed));
 					}
 				} catch {}
 			}
