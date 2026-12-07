@@ -1,6 +1,6 @@
 import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { readScale, scaleSyncHandlers } from "./uiScale";
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, memo } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -2420,8 +2420,47 @@ function App() {
 	const trayAttached = trayStyleSetting === "attached";
 	const [trayBubbleWidth, setTrayBubbleWidth] = useState(36);
 	const trayAttachedWidth = trayAttached && showTrayBubble ? trayBubbleWidth : 0;
-	const trayAttachedLeft = trayBubbleRight ? 0 : trayAttachedWidth;
-	const trayAttachedRight = trayBubbleRight ? trayAttachedWidth : 0;
+	// The notch grows by the tray's width on both ends, not only the tray's,
+	// so it stays symmetric about the clock, which stays on the screen's centre.
+	const trayAttachedLeft = trayAttachedWidth;
+	const trayAttachedRight = trayAttachedWidth;
+	// The status row's two widget groups get the same width (the wider one's),
+	// each with its widgets next to the clock: the space between the clock and
+	// the widgets is then the same on both sides, however many each side has.
+	// Each side's widgets sit in an inner row whose natural width is watched
+	// (the row mounts and changes on its own, after the notch has rendered).
+	const [statusSides, setStatusSides] = useState({ left: 0, right: 0 });
+	const sideObserver = useMemo(
+		() =>
+			typeof ResizeObserver === "undefined"
+				? null
+				: new ResizeObserver((entries) => {
+						setStatusSides((prev) => {
+							let next = prev;
+							for (const entry of entries) {
+								const side = (entry.target as HTMLElement).dataset.side as "left" | "right";
+								const width = Math.ceil(entry.contentRect.width);
+								if (next[side] !== width) next = { ...next, [side]: width };
+							}
+							return next;
+						});
+					}),
+		[]
+	);
+	useEffect(() => () => sideObserver?.disconnect(), [sideObserver]);
+	const sideRefs = useMemo(() => {
+		const make = (side: "left" | "right") => {
+			let current: HTMLDivElement | null = null;
+			return (el: HTMLDivElement | null) => {
+				if (current) sideObserver?.unobserve(current);
+				current = el;
+				if (el) sideObserver?.observe(el);
+				else setStatusSides((prev) => (prev[side] ? { ...prev, [side]: 0 } : prev));
+			};
+		};
+		return { left: make("left"), right: make("right") };
+	}, [sideObserver]);
+	const statusSideWidth = statusSides.left && statusSides.right ? Math.max(statusSides.left, statusSides.right) : 0;
 	// Attached: flush against the pill's side, as tall as the pill, moving with
 	// its width (the same spring).
 	const trayAttachedPlace = () => ({
@@ -4059,12 +4098,19 @@ function App() {
 																	<motion.div
 																		key="left-widgets"
 																		className="passive-features-group"
+																		style={
+																			statusSideWidth
+																				? { minWidth: statusSideWidth, justifyContent: "flex-end" }
+																				: undefined
+																		}
 																		initial={{ opacity: 0 }}
 																		animate={{ opacity: 1 }}
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		{shownWidgets.left.map(renderStatusWidget)}
+																		<div className="passive-features-row" data-side="left" ref={sideRefs.left}>
+																			{shownWidgets.left.map(renderStatusWidget)}
+																		</div>
 																	</motion.div>
 																) : null}
 															</div>
@@ -4222,12 +4268,19 @@ function App() {
 																	<motion.div
 																		key="right-widgets"
 																		className="passive-features-group"
+																		style={
+																			statusSideWidth
+																				? { minWidth: statusSideWidth, justifyContent: "flex-start" }
+																				: undefined
+																		}
 																		initial={{ opacity: 0 }}
 																		animate={{ opacity: 1 }}
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		{shownWidgets.right.map(renderStatusWidget)}
+																		<div className="passive-features-row" data-side="right" ref={sideRefs.right}>
+																			{shownWidgets.right.map(renderStatusWidget)}
+																		</div>
 																	</motion.div>
 																) : null}
 															</div>

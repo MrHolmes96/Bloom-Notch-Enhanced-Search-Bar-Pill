@@ -502,6 +502,15 @@ img {
 	gap: 10px;
 }
 
+/* A side's widgets at their natural width: the group around it takes the
+   wider side's width, so both sides keep the same space to the clock. */
+.passive-features-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex: none;
+}
+
 .passive-feature {
 	display: flex;
 	align-items: center;
