@@ -4982,7 +4982,7 @@ function App() {
 							key="tray-bubble"
 							ref={trayBubbleRef}
 							type="button"
-							className={`activity-bubble tray-bubble ${isHovered ? "expanded" : ""}`}
+							className={`activity-bubble tray-bubble ${isImpacted ? "is-edge" : ""} ${isHovered ? "expanded" : ""}`}
 							aria-label="System tray"
 							title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
 							style={trayBubbleRight ? { left: "50%" } : { right: "50%" }}
@@ -5009,6 +5009,7 @@ function App() {
 								openPeek("tray", e.currentTarget);
 							}}
 						>
+							{isImpacted && <EdgeSurface edge="top" flares />}
 							<TrayGlyph size={12} />
 							{trayCountShown && notchTray && notchTray.shown.length > 0 && (
 								<span>{notchTray.shown.length}</span>

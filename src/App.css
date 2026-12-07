@@ -256,6 +256,35 @@ img {
 	font-variant-numeric: tabular-nums;
 }
 
+/* The tray widget in the notch's style: while the pill meets the screen's
+   top edge, it does too, as a small notch of the shelf bubble's size: flat
+   top from the edge down to where the shelf bubble ends (3 + 30 px), the
+   shelf bubble's 10 px corners at the bottom, and the pill's surface with
+   its curved joins to the edge. */
+.activity-bubble.tray-bubble.is-edge {
+	--surface-bg: var(--bubble-bg);
+	isolation: isolate;
+	top: 0;
+	height: 33px;
+	border-radius: 0 0 10px 10px;
+}
+
+.activity-bubble.tray-bubble.is-edge::before {
+	content: none;
+}
+
+.activity-bubble.tray-bubble.is-edge > .edge-surface {
+	position: absolute;
+}
+
+.activity-bubble.tray-bubble.is-edge > svg {
+	margin-top: 3px;
+}
+
+.activity-bubble.tray-bubble.is-edge > span {
+	margin-top: 3px;
+}
+
 .activity-bubble:focus-visible {
 	outline: 2px solid var(--bloom-text, white);
 	outline-offset: 2px;
