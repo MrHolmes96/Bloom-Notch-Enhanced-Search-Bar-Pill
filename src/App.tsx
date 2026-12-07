@@ -800,6 +800,7 @@ function App() {
 	const trayBubbleRef = useRef<HTMLButtonElement>(null);
 	// The shelf bubble's width: the tray bubble sits past it.
 	const [shelfBubbleWidth, setShelfBubbleWidth] = useState(40);
+	const [btBubbleWidth, setBtBubbleWidth] = useState(60);
 	const reportNotchRect = useRef<() => void>(() => {});
 	const dockEnabledInitial = useRef(true);
 	const dockModeInitial = useRef(true);
@@ -2407,10 +2408,27 @@ function App() {
 		shelfItems.length > 0 && !isOpen && isVisible && !isHidden;
 	// The tray as a bubble beside the pill, as the shelf's (on by default).
 	const [trayBubbleEnabled] = useStoredFlag("bloom-notch-tray-bubble", true);
+	// Which side of the pill: left past the shelf's bubble, right past the
+	// music and Bluetooth bubbles.
+	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
+	const trayBubbleRight = trayBubbleSideSetting === "right";
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
+	// Its distance from the pill's centre, past the bubbles on its side.
+	const trayBubbleOffset = () =>
+		trayBubbleRight
+			? {
+					marginLeft:
+						getDynamicWidth() / 2 +
+						8 +
+						(showMusicBubble ? 42 : 0) +
+						(showBtBubble ? btBubbleWidth + 6 : 0)
+				}
+			: { marginRight: getDynamicWidth() / 2 + 8 + (showShelfBubble ? shelfBubbleWidth + 6 : 0) };
 	useLayoutEffect(() => {
 		const width = shelfBubbleRef.current?.offsetWidth;
 		if (width && width !== shelfBubbleWidth) setShelfBubbleWidth(width);
+		const bt = btBubbleRef.current?.offsetWidth;
+		if (bt && bt !== btBubbleWidth) setBtBubbleWidth(bt);
 	});
 	restingModeRef.current = collapsedMode;
 	bloomModeRef.current = bloomMode;
@@ -4977,7 +4995,8 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 						</motion.button>
 					)}
 				</AnimatePresence>
-				{/* The tray, as a bubble on the left of the collapsed pill (past the shelf's) */}
+				{/* The tray, as a bubble beside the collapsed pill: on the left past the
+				    shelf's, or on the right past the music and Bluetooth bubbles */}
 				<AnimatePresence onExitComplete={() => reportNotchRect.current()}>
 					{showTrayBubble && (
 						<motion.button
@@ -4987,20 +5006,15 @@ const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.ri
 							className={`activity-bubble tray-bubble ${isHovered ? "expanded" : ""}`}
 							aria-label="System tray"
 							title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
-							style={{ right: "50%" }}
+							style={trayBubbleRight ? { left: "50%" } : { right: "50%" }}
 							initial={{
 								opacity: 0,
 								scale: 0.4,
-								x: 28,
-								marginRight: getDynamicWidth() / 2 + 8 + (showShelfBubble ? shelfBubbleWidth + 6 : 0)
+								x: trayBubbleRight ? -28 : 28,
+								...trayBubbleOffset()
 							}}
-							animate={{
-								opacity: 1,
-								scale: 1,
-								x: 0,
-								marginRight: getDynamicWidth() / 2 + 8 + (showShelfBubble ? shelfBubbleWidth + 6 : 0)
-							}}
-							exit={{ opacity: 0, scale: 0.4, x: 28 }}
+							animate={{ opacity: 1, scale: 1, x: 0, ...trayBubbleOffset() }}
+							exit={{ opacity: 0, scale: 0.4, x: trayBubbleRight ? -28 : 28 }}
 							transition={{
 								type: "spring",
 								stiffness: 400,

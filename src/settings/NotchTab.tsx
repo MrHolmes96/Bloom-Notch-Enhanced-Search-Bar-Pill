@@ -127,6 +127,7 @@ export function NotchTab({
 	const [trayOpensOn, setTrayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const [trayBubble, setTrayBubble] = useStoredFlag("bloom-notch-tray-bubble", true);
+	const [trayBubbleSide, setTrayBubbleSide] = useStoredString("bloom-notch-tray-bubble-side", "left");
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
 		"10"
@@ -454,6 +455,26 @@ export function NotchTab({
 							<span className="slider"></span>
 						</label>
 					</SettingRow>
+					{trayBubble && (
+						<SettingRow
+							icon={LayoutGrid}
+							label="Tray Bubble Side"
+							desc={
+								trayBubbleSide === "right"
+									? "Right of the pill, past the music and Bluetooth bubbles"
+									: "Left of the pill, past the shelf's bubble"
+							}
+						>
+							<select
+								className="settings-select"
+								value={trayBubbleSide === "right" ? "right" : "left"}
+								onChange={(e) => setTrayBubbleSide(e.target.value)}
+							>
+								<option value="left">Left</option>
+								<option value="right">Right</option>
+							</select>
+						</SettingRow>
+					)}
 					{![...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
 						<SettingRow
 							icon={LayoutGrid}
