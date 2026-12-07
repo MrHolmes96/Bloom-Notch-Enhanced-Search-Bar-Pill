@@ -502,13 +502,33 @@ img {
 	gap: 10px;
 }
 
-/* A side's widgets at their natural width: the group around it takes the
-   wider side's width, so both sides keep the same space to the clock. */
+/* A side's widgets spread evenly over its half, from the notch's edge to the
+   clock: the same space before, between and after them, so each side is
+   balanced in itself and the two sides mirror each other as far as their
+   widgets allow. */
+.passive-features-group {
+	flex: 1;
+	align-self: stretch;
+}
+
+/* Out over the notch's inner padding, so the space from the notch's edge to
+   the first widget is the same as between the widgets. */
+.side-content.left .passive-features-group {
+	margin-left: -12px;
+}
+
+.side-content.right .passive-features-group {
+	margin-right: -12px;
+}
+
 .passive-features-row {
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	flex: none;
+	justify-content: space-evenly;
+	/* The spreading is the spacing: a fixed gap on top would make the space
+	   between widgets bigger than at the ends. */
+	gap: 0;
+	flex: 1;
 }
 
 .passive-feature {
@@ -2746,20 +2766,36 @@ img {
 
 /* The Awake status widget: the accent while keeping awake. */
 /* The Awake status widget: a target (click, or point at it for its page). */
+/* Clickable status widgets (the tray, Awake): a hover highlight drawn around
+   them, so their box is only what shows and the row spaces them exactly. */
+.passive-feature--tray,
 .passive-feature--awake {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	padding: 3px 5px;
-	margin: -3px -5px;
-	border-radius: 7px;
 	cursor: pointer;
-	transition: background 0.15s ease;
 }
 
-.passive-feature--awake:hover {
+.passive-feature--tray::before,
+.passive-feature--awake::before {
+	content: "";
+	position: absolute;
+	inset: -3px -5px;
+	border-radius: 7px;
+	background: transparent;
+	transition: background 0.15s ease;
+	z-index: -1;
+	pointer-events: none;
+}
+
+.passive-feature--tray:hover::before,
+.passive-feature--awake:hover::before {
 	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
+}
+
+.passive-feature--tray .label {
+	opacity: 0.75;
 }
 
 .passive-feature--awake.is-on {

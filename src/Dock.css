@@ -497,6 +497,57 @@ body {
 	background: #3b82f6;
 }
 
+/* Icon Size: a row with − and + that stays open while stepping. */
+.menu-item.menu-item--stepper {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	cursor: default;
+}
+
+.menu-item.menu-item--stepper:hover {
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.08));
+}
+
+.menu-stepper {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.menu-stepper button {
+	width: 22px;
+	height: 22px;
+	border: none;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.1);
+	color: inherit;
+	font: inherit;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.menu-stepper button:hover:not(:disabled) {
+	background: #3b82f6;
+}
+
+.menu-stepper button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.menu-stepper-value {
+	min-width: 34px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.85;
+}
+
+.dock-icon img {
+	transition: transform 0.15s ease;
+}
+
 .menu-item.quit:hover {
 	background: #ef4444;
 }

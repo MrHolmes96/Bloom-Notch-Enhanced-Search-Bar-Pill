@@ -127,6 +127,24 @@ const ITEM_EXIT = { opacity: 0, scale: 0 };
  *  window_capture::PREVIEW_BOX): its longer side fills it, as in Windows. */
 const PREVIEW_BOX = 360;
 
+/** Icon Size steps an app can be set to, below and above its automatic size. */
+const ICON_SIZE_MIN = -3;
+const ICON_SIZE_MAX = 4;
+
+function readIconSizes(raw: string | null): Record<string, number> {
+	try {
+		const parsed = raw ? JSON.parse(raw) : {};
+		if (!parsed || typeof parsed !== "object") return {};
+		const out: Record<string, number> = {};
+		for (const [key, value] of Object.entries(parsed)) {
+			if (typeof value === "number" && Number.isFinite(value) && value !== 0) out[key] = Math.round(value);
+		}
+		return out;
+	} catch {
+		return {};
+	}
+}
+
 /** A preview card for a window Bloom has no picture of yet: the app's icon. */
 function PreviewPlaceholder({ hwnd, icon }: { hwnd: number; icon?: string }) {
 	return (
@@ -272,6 +290,29 @@ const Dock = memo(function Dock() {
 	const heightTimer = useRef<number | null>(null);
 	const [startupAnimating, setStartupAnimating] = useState(false);
 	const [customIcons, setCustomIcons] = useState<Record<string, string>>({});
+	// Per-app icon size steps (right-click > Icon Size), for an app whose icon
+	// still reads smaller or bigger than the rest after the automatic sizing
+	// (a dark tile on a dark dock, say). One step is 2 px on a 30 px icon.
+	const [iconSizes, setIconSizes] = useState<Record<string, number>>(() =>
+		readIconSizes(localStorage.getItem("bloom-dock-icon-sizes"))
+	);
+	const iconSizeKey = (app: AppInfo) =>
+		(isBrowserHost(app.path) ? `${app.path}:${app.name}` : app.path).toLowerCase();
+	const iconSizeStyle = (app: AppInfo): React.CSSProperties | undefined => {
+		const step = iconSizes[iconSizeKey(app)] ?? 0;
+		return step ? { transform: `scale(${1 + step / 15})` } : undefined;
+	};
+	const setIconSize = (app: AppInfo, step: number) => {
+		const key = iconSizeKey(app);
+		const next = { ...iconSizes };
+		const clamped = Math.max(ICON_SIZE_MIN, Math.min(ICON_SIZE_MAX, step));
+		if (clamped === 0) delete next[key];
+		else next[key] = clamped;
+		setIconSizes(next);
+		const value = JSON.stringify(next);
+		localStorage.setItem("bloom-dock-icon-sizes", value);
+		invoke("save_setting", { key: "bloom-dock-icon-sizes", value }).catch(console.error);
+	};
 	const [toast, setToast] = useState<string | null>(null);
 	const iconPickerTargetRef = useRef<string | null>(null);
 	const toastTimerRef = useRef<any>(null);
@@ -578,7 +619,8 @@ const Dock = memo(function Dock() {
 		"bloom-dock-extras-custom-folders": () => setDockExtrasRevision((r) => r + 1),
 		"bloom-dock-bin-icons": () => refreshRecycleBin(),
 		"bloom-dock-bin-position": (v: unknown) => setBinPosition(String(v) === "start" ? "start" : "end"),
-		"bloom-dock-bin-only-empty-full": () => refreshRecycleBin()
+		"bloom-dock-bin-only-empty-full": () => refreshRecycleBin(),
+		"bloom-dock-icon-sizes": (v: unknown) => setIconSizes(readIconSizes(typeof v === "string" ? v : JSON.stringify(v)))
 	});
 
 	// Redraws only the bin when its contents change (the backend watches it)
@@ -1778,6 +1820,7 @@ const Dock = memo(function Dock() {
 																src={icon}
 																alt={app.name}
 																className={isBloomOrSettings ? "bloom-icon-img" : ""}
+																style={iconSizeStyle(app)}
 															/>
 														) : (
 															<div className="fallback-icon">{app.name[0]}</div>
@@ -1951,6 +1994,7 @@ const Dock = memo(function Dock() {
 														src={icon}
 														alt={app.name}
 														className={isBloomOrSettings ? "bloom-icon-img" : ""}
+														style={iconSizeStyle(app)}
 													/>
 												) : (
 													<div className="fallback-icon">{app.name[0]}</div>
@@ -2126,6 +2170,37 @@ const Dock = memo(function Dock() {
 							<div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
 								{contextMenu.app.is_pinned ? "Unpin from Dock" : "Pin to Dock"}
 							</div>
+							{contextMenu.app.path !== "start" &&
+								(() => {
+									const app = contextMenu.app!;
+									const step = iconSizes[iconSizeKey(app)] ?? 0;
+									return (
+										<div className="menu-item menu-item--stepper" onClick={(e) => e.stopPropagation()}>
+											<span>Icon Size</span>
+											<span className="menu-stepper">
+												<button
+													type="button"
+													aria-label="Smaller"
+													disabled={step <= ICON_SIZE_MIN}
+													onClick={() => setIconSize(app, step - 1)}
+												>
+													−
+												</button>
+												<span className="menu-stepper-value">
+													{step === 0 ? "Auto" : step > 0 ? `+${step}` : `−${-step}`}
+												</span>
+												<button
+													type="button"
+													aria-label="Bigger"
+													disabled={step >= ICON_SIZE_MAX}
+													onClick={() => setIconSize(app, step + 1)}
+												>
+													+
+												</button>
+											</span>
+										</div>
+									);
+								})()}
 							{contextMenu.app.is_pinned && contextMenu.app.path !== "start" && (
 								<>
 									<div className="menu-divider" />

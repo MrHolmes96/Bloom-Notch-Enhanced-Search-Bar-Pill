@@ -1,6 +1,6 @@
 import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { readScale, scaleSyncHandlers } from "./uiScale";
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo, memo } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, memo } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -2419,48 +2419,6 @@ function App() {
 	const [trayStyleSetting] = useStoredString("bloom-notch-tray-style", "separate");
 	const trayAttached = trayStyleSetting === "attached";
 	const [trayBubbleWidth, setTrayBubbleWidth] = useState(36);
-	const trayAttachedWidth = trayAttached && showTrayBubble ? trayBubbleWidth : 0;
-	// The notch grows by the tray's width on both ends, not only the tray's,
-	// so it stays symmetric about the clock, which stays on the screen's centre.
-	const trayAttachedLeft = trayAttachedWidth;
-	const trayAttachedRight = trayAttachedWidth;
-	// The status row's two widget groups get the same width (the wider one's),
-	// each with its widgets next to the clock: the space between the clock and
-	// the widgets is then the same on both sides, however many each side has.
-	// Each side's widgets sit in an inner row whose natural width is watched
-	// (the row mounts and changes on its own, after the notch has rendered).
-	const [statusSides, setStatusSides] = useState({ left: 0, right: 0 });
-	const sideObserver = useMemo(
-		() =>
-			typeof ResizeObserver === "undefined"
-				? null
-				: new ResizeObserver((entries) => {
-						setStatusSides((prev) => {
-							let next = prev;
-							for (const entry of entries) {
-								const side = (entry.target as HTMLElement).dataset.side as "left" | "right";
-								const width = Math.ceil(entry.contentRect.width);
-								if (next[side] !== width) next = { ...next, [side]: width };
-							}
-							return next;
-						});
-					}),
-		[]
-	);
-	useEffect(() => () => sideObserver?.disconnect(), [sideObserver]);
-	const sideRefs = useMemo(() => {
-		const make = (side: "left" | "right") => {
-			let current: HTMLDivElement | null = null;
-			return (el: HTMLDivElement | null) => {
-				if (current) sideObserver?.unobserve(current);
-				current = el;
-				if (el) sideObserver?.observe(el);
-				else setStatusSides((prev) => (prev[side] ? { ...prev, [side]: 0 } : prev));
-			};
-		};
-		return { left: make("left"), right: make("right") };
-	}, [sideObserver]);
-	const statusSideWidth = statusSides.left && statusSides.right ? Math.max(statusSides.left, statusSides.right) : 0;
 	// Attached: flush against the pill's side, as tall as the pill, moving with
 	// its width (the same spring).
 	const trayAttachedPlace = () => ({
@@ -3159,6 +3117,28 @@ function App() {
 	};
 
 	// Render a status widget by ID
+	// The tray as an item of the status row (the tray widget's "part of the
+	// notch" style): opens as a quick look, as the bubble does.
+	const renderRowTray = () => (
+		<div
+			className="passive-feature passive-feature--tray"
+			key="tray"
+			title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
+			{...pointToOpen(trayHoverRef, "tray", 280, trayOpensOn !== "click")}
+			onClick={(e) => {
+				e.stopPropagation();
+				window.clearTimeout(trayHoverRef.current);
+				trayHoverRef.current = 0;
+				openPeek("tray");
+			}}
+		>
+			<TrayGlyph size={14} />
+			{trayCountShown && notchTray && notchTray.shown.length > 0 && (
+				<span className="label">{notchTray.shown.length}</span>
+			)}
+		</div>
+	);
+
 	const renderStatusWidget = (id: string) => {
 		switch (id) {
 			case "weather":
@@ -3290,6 +3270,24 @@ function App() {
 		musicBelowWidgets ||
 		isHovered ||
 		(!widgetsOnHoverOnly && !(showPowerPulse || showLowBatteryPulse || showUpdatePulse));
+	// The tray as part of the notch: while the status row shows, it is one of
+	// the row's items at its side's end (spaced with the widgets, the notch one
+	// widget wider). Otherwise (music, a battery or update pulse, widgets only
+	// on hover) it sits past the pill's end, and the notch grows by its width
+	// on both ends, so it stays symmetric about the clock either way.
+	const trayInRow =
+		trayAttached &&
+		showTrayBubble &&
+		isExpanded &&
+		!(showMusicPlayer && !musicBelowWidgets) &&
+		!((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) &&
+		!showCompactMusicIcons &&
+		showStatusWidgets;
+	const trayReach = trayAttached && showTrayBubble && !trayInRow ? trayBubbleWidth : 0;
+	const trayAttachedLeft = trayReach;
+	const trayAttachedRight = trayReach;
+	const rowTrayLeft = trayInRow && !trayBubbleRight;
+	const rowTrayRight = trayInRow && trayBubbleRight;
 
 	// The dock's widgets hide what the notch already shows (their "smart" rule
 	// for the desktop): whether the notch is on screen, and what it shows at
@@ -3330,7 +3328,11 @@ function App() {
 			return 170 + (settingsVisualizerEnabled ? 30 : 0);
 		}
 		if (bloomMode === "status" && showStatusWidgets) {
-			const totalWidgets = shownWidgets.left.length + shownWidgets.right.length;
+			// Both halves get the room the busier side needs, so the side with
+			// more widgets isn't squeezed while the other has space to spare.
+			const leftCount = shownWidgets.left.length + (rowTrayLeft ? 1 : 0);
+			const rightCount = shownWidgets.right.length + (rowTrayRight ? 1 : 0);
+			const totalWidgets = 2 * Math.max(leftCount, rightCount);
 			return Math.min(200 + totalWidgets * 50, 380) - clock24hTrim;
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
@@ -4094,21 +4096,19 @@ function App() {
 																			</motion.div>
 																		)}
 																	</AnimatePresence>
-																) : !showCompactMusicIcons && showStatusWidgets && shownWidgets.left.length > 0 ? (
+																) : !showCompactMusicIcons &&
+																  showStatusWidgets &&
+																  (shownWidgets.left.length > 0 || rowTrayLeft) ? (
 																	<motion.div
 																		key="left-widgets"
 																		className="passive-features-group"
-																		style={
-																			statusSideWidth
-																				? { minWidth: statusSideWidth, justifyContent: "flex-end" }
-																				: undefined
-																		}
 																		initial={{ opacity: 0 }}
 																		animate={{ opacity: 1 }}
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		<div className="passive-features-row" data-side="left" ref={sideRefs.left}>
+																		<div className="passive-features-row">
+																			{rowTrayLeft && renderRowTray()}
 																			{shownWidgets.left.map(renderStatusWidget)}
 																		</div>
 																	</motion.div>
@@ -4264,22 +4264,20 @@ function App() {
 																			</button>
 																		</motion.div>
 																	</AnimatePresence>
-																) : !showCompactMusicIcons && showStatusWidgets && shownWidgets.right.length > 0 ? (
+																) : !showCompactMusicIcons &&
+																  showStatusWidgets &&
+																  (shownWidgets.right.length > 0 || rowTrayRight) ? (
 																	<motion.div
 																		key="right-widgets"
 																		className="passive-features-group"
-																		style={
-																			statusSideWidth
-																				? { minWidth: statusSideWidth, justifyContent: "flex-start" }
-																				: undefined
-																		}
 																		initial={{ opacity: 0 }}
 																		animate={{ opacity: 1 }}
 																		exit={{ opacity: 0 }}
 																		transition={{ duration: 0.2 }}
 																	>
-																		<div className="passive-features-row" data-side="right" ref={sideRefs.right}>
+																		<div className="passive-features-row">
 																			{shownWidgets.right.map(renderStatusWidget)}
+																			{rowTrayRight && renderRowTray()}
 																		</div>
 																	</motion.div>
 																) : null}
@@ -5053,7 +5051,7 @@ function App() {
 				{/* The tray, as a bubble beside the collapsed pill: on the left past the
 				    shelf's, or on the right past the music and Bluetooth bubbles */}
 				<AnimatePresence onExitComplete={() => reportNotchRect.current()}>
-					{showTrayBubble && (
+					{showTrayBubble && !trayInRow && (
 						<motion.button
 							key="tray-bubble"
 							ref={trayBubbleRef}
