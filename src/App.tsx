@@ -2413,15 +2413,20 @@ function App() {
 	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
 	const trayBubbleRight = trayBubbleSideSetting === "right";
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
-	// Its shape: the resting pill's height (never taller than the status row)
-	// and corners, so it reads as a small notch beside it.
-	const trayBubbleShape = () => ({
-		height: Math.min(getDynamicHeight(), 36),
-		borderTopLeftRadius: isImpacted ? 0 : 18,
-		borderTopRightRadius: isImpacted ? 0 : 18,
-		borderBottomLeftRadius: 18,
-		borderBottomRightRadius: 18
-	});
+	// Its shape: a small notch joined to the pill at the top edge, 7/9 of the
+	// resting pill's height (never more than the status row's), with its
+	// corners in the same proportion, so it sits inside the pill's outline.
+	const trayBubbleShape = () => {
+		const height = (Math.min(getDynamicHeight(), 36) * 7) / 9;
+		const radius = height / 2;
+		return {
+			height,
+			borderTopLeftRadius: isImpacted ? 0 : radius,
+			borderTopRightRadius: isImpacted ? 0 : radius,
+			borderBottomLeftRadius: radius,
+			borderBottomRightRadius: radius
+		};
+	};
 	// Its distance from the pill's centre, past the bubbles on its side.
 	const trayBubbleOffset = () =>
 		trayBubbleRight

@@ -263,8 +263,8 @@ img {
 	isolation: isolate;
 	top: 0;
 	box-sizing: border-box;
-	padding: 0 12px;
-	gap: 6px;
+	padding: 0 10px;
+	gap: 5px;
 	font-size: 12px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
