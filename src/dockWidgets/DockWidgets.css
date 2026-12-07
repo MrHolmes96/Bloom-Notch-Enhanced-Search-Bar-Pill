@@ -981,3 +981,69 @@
 	font-size: 9.5px;
 	font-weight: 700;
 }
+
+/* ---- the Awake widget: a cup (the accent while keeping awake) or a moon
+   (the sleep timer), and the time left */
+.dw-face:has(.dw-awake) {
+	padding: 0;
+}
+
+.dw-awake {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	width: calc(100% - 6px);
+	height: calc(100% - 6px);
+	margin: 3px;
+	padding: 0;
+	border: 0;
+	border-radius: 9px;
+	background: transparent;
+	color: var(--bloom-text, white);
+	font: inherit;
+	font-size: 10px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.dw-awake:hover {
+	background: rgba(255, 255, 255, 0.12);
+}
+
+/* One cell: the time below the cup. */
+.dw-awake--small {
+	flex-direction: column;
+	gap: 0;
+	font-size: 9px;
+	line-height: 1;
+}
+
+.dw-awake.is-on {
+	color: var(--windows-accent, #60cdff);
+}
+
+/* Keeping awake with a sleep timer set too: a small moon dot. */
+.dw-awake-moon {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #c4b5fd;
+}
+
+.is-editing .dw-awake {
+	pointer-events: none;
+}
+
+/* Its panel above it: as tall as it needs. */
+.dw-awake-pop {
+	height: auto;
+	max-height: calc(100vh - 120px);
+	overflow-y: auto;
+}

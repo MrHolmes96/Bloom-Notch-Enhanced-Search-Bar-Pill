@@ -4639,6 +4639,48 @@ unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
     found
 }
 
+/// DWMWA_CLOAKED's values: cloaked by its own app; by the shell (another
+/// virtual desktop).
+const DWM_CLOAKED_APP: u32 = 1;
+const DWM_CLOAKED_SHELL: u32 = 2;
+
+/// `dock-windows.log` (in diagnostics): an app window the dock leaves out,
+/// and why, once per window and reason; for an app missing its dot.
+pub unsafe fn note_left_out(hwnd: HWND, why: &str) {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static SAID: Mutex<Option<HashSet<(isize, String)>>> = Mutex::new(None);
+    let Ok(mut said) = SAID.lock() else {
+        return;
+    };
+    let said = said.get_or_insert_with(HashSet::new);
+    if said.len() > 2000 {
+        said.clear();
+    }
+    if !said.insert((hwnd.0 as isize, why.to_string())) {
+        return;
+    }
+    let mut text = [0u16; 160];
+    let length = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text) as usize;
+    let title = String::from_utf16_lossy(&text[..length.min(text.len())]);
+    if title.is_empty() {
+        return;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    let program = crate::commands::any_process_path(pid)
+        .and_then(|path| path.rsplit('\\').next().map(str::to_string))
+        .unwrap_or_default();
+    let minimized = windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool();
+    crate::perf_log::note_to(
+        "dock-windows.log",
+        &format!(
+            "left out of the dock: {program} \u{201c}{title}\u{201d}{}: {why}",
+            if minimized { " (minimized)" } else { "" }
+        ),
+    );
+}
+
 pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let apps = &mut *(lparam.0 as *mut Vec<AppInfo>);
 
@@ -4646,7 +4688,9 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
         // DWM-cloaked windows are not actually on screen: closed/suspended UWP
         // apps keep a cloaked frame alive, and windows on other virtual desktops
         // are shell-cloaked. Neither belongs in the dock. IsWindowVisible stays
-        // true for them, so this needs the DWM check.
+        // true for them, so this needs the DWM check. A minimized window its
+        // own app cloaked (DWM_CLOAKED_APP) is still open, as on the taskbar:
+        // some apps cloak themselves while they're down.
         {
             let mut cloaked = 0u32;
             let size = std::mem::size_of::<u32>() as u32;
@@ -4659,7 +4703,14 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
             .is_ok()
                 && cloaked != 0
             {
-                return true.into();
+                let minimized_by_app = cloaked == DWM_CLOAKED_APP
+                    && windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool();
+                if !minimized_by_app {
+                    if cloaked != DWM_CLOAKED_SHELL {
+                        note_left_out(hwnd, &format!("cloaked ({cloaked})"));
+                    }
+                    return true.into();
+                }
             }
         }
 

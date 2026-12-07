@@ -1,0 +1,299 @@
+/* Keep awake and the sleep timer (AwakePanel.tsx): in the notch's Awake page
+   and above the dock's Awake widget. */
+.awake-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding: 10px 14px 12px;
+	color: var(--bloom-text, white);
+	font-size: 11.5px;
+	box-sizing: border-box;
+	width: 100%;
+}
+
+.awake-head {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 22px;
+}
+
+.awake-head--timer,
+.awake-head--presets {
+	margin-top: 5px;
+	padding-top: 8px;
+	border-top: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.08));
+}
+
+.awake-title {
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.awake-status {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.55));
+	font-variant-numeric: tabular-nums;
+}
+
+.awake-head--presets .awake-title {
+	flex: 1;
+}
+
+.awake-on {
+	color: var(--windows-accent, #60cdff);
+}
+
+/* On/off, as Bloom's toggles. */
+.awake-switch {
+	position: relative;
+	width: 34px;
+	height: 19px;
+	flex: none;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--bloom-text, white) 18%, transparent);
+	cursor: pointer;
+	transition: background 0.18s ease;
+}
+
+.awake-switch span {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 15px;
+	height: 15px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+	transition: transform 0.18s ease;
+}
+
+.awake-switch.is-on {
+	background: var(--windows-accent, #0078d4);
+}
+
+.awake-switch.is-on span {
+	transform: translateX(15px);
+}
+
+.awake-chips,
+.awake-presets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.awake-chip,
+.awake-seg {
+	height: 24px;
+	padding: 0 10px;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--bloom-text, white) 9%, transparent);
+	color: inherit;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.awake-chip:hover,
+.awake-seg:hover {
+	background: color-mix(in srgb, var(--bloom-text, white) 16%, transparent);
+}
+
+.awake-chip.is-on,
+.awake-seg.is-on {
+	border-color: color-mix(in srgb, var(--windows-accent, #60cdff) 70%, transparent);
+	background: color-mix(in srgb, var(--windows-accent, #60cdff) 22%, transparent);
+}
+
+.awake-segments {
+	display: flex;
+	gap: 4px;
+}
+
+.awake-segments .awake-seg {
+	flex: 1;
+	padding: 0 6px;
+	border-radius: 8px;
+}
+
+.awake-check {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+	cursor: pointer;
+}
+
+.awake-check input {
+	accent-color: var(--windows-accent, #0078d4);
+	margin: 0;
+}
+
+.awake-custom {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.awake-custom input,
+.awake-draft-name {
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.14));
+	border-radius: 7px;
+	background: rgba(0, 0, 0, 0.25);
+	color: var(--bloom-text, white);
+	font: inherit;
+	outline: none;
+	box-sizing: border-box;
+}
+
+.awake-custom input {
+	width: 60px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.awake-custom input:focus,
+.awake-draft-name:focus {
+	border-color: var(--windows-accent, #60cdff);
+}
+
+.awake-icon {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.awake-icon:hover,
+.awake-icon.is-on {
+	background: color-mix(in srgb, var(--bloom-text, white) 12%, transparent);
+}
+
+.awake-link {
+	padding: 0 4px;
+	border: none;
+	background: none;
+	color: var(--windows-accent, #60cdff);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.awake-preset {
+	position: relative;
+	display: flex;
+}
+
+.awake-preset-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 26px;
+	padding: 0 10px;
+	border: 1px solid transparent;
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--bloom-text, white) 9%, transparent);
+	color: inherit;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.awake-preset-main:hover {
+	background: color-mix(in srgb, var(--bloom-text, white) 16%, transparent);
+}
+
+.awake-preset-main em {
+	font-style: normal;
+	font-weight: 500;
+	opacity: 0.55;
+}
+
+.awake-preset.is-on .awake-preset-main {
+	border-color: color-mix(in srgb, var(--windows-accent, #60cdff) 70%, transparent);
+	background: color-mix(in srgb, var(--windows-accent, #60cdff) 22%, transparent);
+}
+
+.awake-preset-remove {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	display: grid;
+	place-items: center;
+	width: 15px;
+	height: 15px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: rgba(255, 69, 58, 0.9);
+	color: #fff;
+	cursor: pointer;
+}
+
+.awake-empty {
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.5));
+}
+
+.awake-draft {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 9px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--bloom-text, white) 6%, transparent);
+}
+
+.awake-draft-name {
+	width: 100%;
+}
+
+.awake-draft-buttons {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 8px;
+}
+
+.awake-save {
+	height: 24px;
+	padding: 0 12px;
+	border: none;
+	border-radius: 999px;
+	background: var(--windows-accent, #0078d4);
+	color: #fff;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.awake-save:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.light-mode .awake-custom input,
+.light-mode .awake-draft-name {
+	background: rgba(255, 255, 255, 0.8);
+}

@@ -24,6 +24,8 @@ import {
 import { formatClock } from "../hooks/useClock24h";
 import { speed, type Media, type Metrics, type TodayTasks } from "./data";
 import { TrayWidget, type TrayData } from "./tray";
+import { Coffee, Moon as MoonIcon } from "lucide-react";
+import { shortLeft, type AwakeState } from "../awake";
 import type { WidgetKind, WidgetSize } from "./model";
 
 /** Everything the widgets read, gathered once by DockWidgets. */
@@ -33,6 +35,8 @@ export interface WidgetData {
 	media: Media | null;
 	today: TodayTasks | null;
 	tray: TrayData | null;
+	/** Keep awake and the sleep timer, and now (ticking while either runs). */
+	awake: { state: AwakeState; now: number } | null;
 	now: Date;
 	h24: boolean;
 }
@@ -272,6 +276,34 @@ export function Widget({
 		}
 		case "tray":
 			return <TrayWidget id={id} tray={data.tray} options={options} />;
+		case "awake": {
+			// A cup (the accent while keeping awake), or a moon for the sleep
+			// timer; time left beside it. A click turns keep awake on as last
+			// set, or off; pointing at it opens its panel above.
+			const keep = data.awake?.state.keep ?? null;
+			const timer = data.awake?.state.timer ?? null;
+			const now = data.awake?.now ?? Date.now();
+			const left = keep ? (keep.until === null ? "∞" : shortLeft(keep.until - now)) : timer ? shortLeft(timer.at - now) : null;
+			const say = (action: "hover" | "toggle" | "leave") =>
+				window.dispatchEvent(new CustomEvent("dw-awake", { detail: { id, action } }));
+			return (
+				<button
+					type="button"
+					className={`dw-awake dw-awake--${size}${keep ? " is-on" : ""}${timer ? " has-timer" : ""}`}
+					title={keep ? "Keeping awake: click to stop" : "Keep awake: click to start, point for more"}
+					onPointerEnter={() => say("hover")}
+					onPointerLeave={() => say("leave")}
+					onClick={(e) => {
+						e.stopPropagation();
+						say("toggle");
+					}}
+				>
+					{timer && !keep ? <MoonIcon size={16} strokeWidth={2.2} /> : <Coffee size={16} strokeWidth={2.2} />}
+					{left && <span>{left}</span>}
+					{timer && keep && <i className="dw-awake-moon" aria-hidden="true" />}
+				</button>
+			);
+		}
 		case "media": {
 			const art = media?.artwork?.[0];
 			const playing = !!media?.is_playing;
@@ -413,6 +445,8 @@ function sameFor(kind: WidgetKind, a: WidgetData, b: WidgetData) {
 			return a.today === b.today;
 		case "tray":
 			return a.tray === b.tray;
+		case "awake":
+			return a.awake === b.awake;
 		default:
 			// The focus timer and countdown show seconds.
 			return a.now.getTime() === b.now.getTime() && a.h24 === b.h24;

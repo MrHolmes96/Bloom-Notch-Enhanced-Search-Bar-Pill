@@ -3,6 +3,7 @@
 mod app_icon;
 mod app_tweaks;
 mod audio_default;
+mod awake;
 mod backup;
 mod black_screen;
 mod bluetooth;
@@ -361,6 +362,11 @@ fn main() {
             download_details::download_details,
             commands::set_dock_widget_rects,
             commands::pointer_in_window,
+            awake::awake_state,
+            awake::awake_keep,
+            awake::awake_stop,
+            awake::sleep_timer,
+            awake::sleep_timer_cancel,
             perf_log::perf_note,
             services::media_now,
             quick_settings::quick_settings_state,
@@ -568,6 +574,8 @@ fn main() {
                     });
             }
             perf_log::watch_main_thread(app.handle().clone());
+            // Keep awake and the sleep timer, as left before a restart.
+            awake::start(app.handle().clone());
             // The installed-apps list (for the search bar) after the start.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_secs(4));

@@ -126,6 +126,7 @@ export function NotchTab({
 	// The tray status widget (App.tsx): opens on hover or on click; its count.
 	const [trayOpensOn, setTrayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
+	const [trayBubble, setTrayBubble] = useStoredFlag("bloom-notch-tray-bubble", true);
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
 		"10"
@@ -441,16 +442,26 @@ export function NotchTab({
 					</SettingRow>
 					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
 				</div>
-				<div className="setting-group-label">Tray Widget</div>
+				<div className="setting-group-label">Tray</div>
 				<div className="setting-group">
+					<SettingRow
+						icon={LayoutGrid}
+						label="Tray Bubble Beside the Notch"
+						desc="A tray button beside the pill, as the shelf's: opens the tray for a quick look"
+					>
+						<label className="toggle-switch">
+							<input type="checkbox" checked={trayBubble} onChange={(e) => setTrayBubble(e.target.checked)} />
+							<span className="slider"></span>
+						</label>
+					</SettingRow>
 					{![...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
 						<SettingRow
 							icon={LayoutGrid}
-							label="Tray in the Notch"
+							label="Tray as a Status Widget"
 							desc={
 								statusWidgets.left.length < 2 || statusWidgets.right.length < 2
-									? "Not in the notch yet: add it, then move it above if you like"
-									: "Not in the notch yet: both sides are full (2 each), take one out above first"
+									? "Inside the pill, with the other status widgets: add it, then move it above if you like"
+									: "Inside the pill: both sides are full (2 each), take one out above first"
 							}
 						>
 							<button
@@ -466,7 +477,7 @@ export function NotchTab({
 							</button>
 						</SettingRow>
 					)}
-					{[...statusWidgets.left, ...statusWidgets.right].includes("tray") && (
+					{(trayBubble || [...statusWidgets.left, ...statusWidgets.right].includes("tray")) && (
 						<>
 							<SettingRow
 								icon={LayoutGrid}

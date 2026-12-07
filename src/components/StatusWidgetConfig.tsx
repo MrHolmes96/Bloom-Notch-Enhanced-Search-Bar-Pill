@@ -26,6 +26,7 @@ import {
 	HardDrive,
 	ArrowUpDown,
 	LayoutGrid,
+	Coffee,
 	X,
 	ArrowLeftRight,
 	ChevronUp,
@@ -52,7 +53,8 @@ const WIDGET_DEFS: WidgetDef[] = [
 	{ id: "ram", label: "RAM", icon: MemoryStick, color: "#a78bfa" },
 	{ id: "disk", label: "Disk", icon: HardDrive, color: "#38bdf8" },
 	{ id: "net", label: "Net", icon: ArrowUpDown, color: "#2dd4bf" },
-	{ id: "tray", label: "Tray", icon: LayoutGrid, color: "#f472b6" }
+	{ id: "tray", label: "Tray", icon: LayoutGrid, color: "#f472b6" },
+	{ id: "awake", label: "Awake", icon: Coffee, color: "#fbbf24" }
 ];
 
 const DEFAULT_CONFIG: WidgetConfig = {

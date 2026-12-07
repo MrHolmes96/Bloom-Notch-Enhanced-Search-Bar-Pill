@@ -34,6 +34,8 @@ import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
 import { TrayPanel, trayPanelHeight } from "./components/TrayPanel";
 import { TrayGlyph, useTray } from "./dockWidgets/tray";
+import { AwakePanel } from "./components/AwakePanel";
+import { shortLeft, timeLeft, useAwake } from "./awake";
 import { useStoredFlag, useStoredString } from "./settings/useStoredSetting";
 import { KeyboardLayoutMenu } from "./components/KeyboardLayoutMenu";
 import {
@@ -95,7 +97,11 @@ import {
 	Inbox,
 	Music,
 	Send,
-	Check
+	Check,
+	ExternalLink,
+	Trash2,
+	Coffee,
+	Moon
 } from "lucide-react";
 import {
 	LocalSendBar,
@@ -143,7 +149,8 @@ type NotchPage =
 	| "ghelper"
 	| "tray"
 	| "wifi"
-	| "bluetooth";
+	| "bluetooth"
+	| "awake";
 const NOTCH_PAGES: readonly NotchPage[] = [
 	...NOTCH_PANELS,
 	"shelf",
@@ -152,8 +159,11 @@ const NOTCH_PAGES: readonly NotchPage[] = [
 	"ghelper",
 	"tray",
 	"wifi",
-	"bluetooth"
+	"bluetooth",
+	"awake"
 ];
+/** Quick looks, never reopened as the last page (the notch opens on its usual one). */
+const QUICK_LOOKS: readonly NotchPage[] = ["tray", "awake"];
 const asNotchPage = (value: unknown): NotchPage | null =>
 	NOTCH_PAGES.includes(value as NotchPage) ? (value as NotchPage) : null;
 
@@ -163,6 +173,8 @@ const WHEEL_GESTURE_GAP_MS = 220;
 const WHEEL_PAGE_DISTANCE = 60;
 /** How long the pointer can be off the notch before it closes. */
 const NOTCH_LEAVE_GRACE_MS = 260;
+/** After the notch opens, closes or changes page, how long before pointing at a bubble or widget counts. */
+const POINT_SETTLE_MS = 700;
 /** How long the pointer rests on the notch before it expands. */
 const NOTCH_HOVER_INTENT_MS = 90;
 
@@ -535,7 +547,8 @@ type BloomMode =
 	| "ghelper"
 	| "tray"
 	| "wifi"
-	| "bluetooth";
+	| "bluetooth"
+	| "awake";
 
 // The shelf is a short-lived stash: one row, newest first, oldest evicted.
 const SHELF_MAX_ITEMS = 10;
@@ -784,6 +797,9 @@ function App() {
 	const musicBubbleRef = useRef<HTMLButtonElement>(null);
 	const shelfBubbleRef = useRef<HTMLButtonElement>(null);
 	const btBubbleRef = useRef<HTMLButtonElement>(null);
+	const trayBubbleRef = useRef<HTMLButtonElement>(null);
+	// The shelf bubble's width: the tray bubble sits past it.
+	const [shelfBubbleWidth, setShelfBubbleWidth] = useState(40);
 	const reportNotchRect = useRef<() => void>(() => {});
 	const dockEnabledInitial = useRef(true);
 	const dockModeInitial = useRef(true);
@@ -836,7 +852,8 @@ function App() {
 					bloomRef.current,
 					musicBubbleRef.current,
 					shelfBubbleRef.current,
-					btBubbleRef.current
+					btBubbleRef.current,
+					trayBubbleRef.current
 				]
 					.filter((el): el is NonNullable<typeof el> => el !== null)
 					.map((el) => el.getBoundingClientRect());
@@ -1036,6 +1053,10 @@ function App() {
 	);
 	// The notch tray view's height, as the tray panel reports it.
 	const [trayHeight, setTrayHeight] = useState(() => trayPanelHeight(5, 0, false));
+	// Keep awake and the sleep timer (its status widget and page).
+	const awake = useAwake(true);
+	const [awakeHeight, setAwakeHeight] = useState(360);
+	const awakeHoverRef = useRef(0);
 	// Quick notes and to-dos, reached through the scroll menu.
 	const [notes, setNotes] = useState<NoteItem[]>(() => parseNotes(localStorage.getItem(NOTES_KEY)));
 	// The notes page's view (All, Notes, To-Do) and whether a note is open as
@@ -1559,6 +1580,30 @@ function App() {
 	const shelfPointerRef = useRef<{ id: string; x: number; y: number; dragging: boolean } | null>(
 		null
 	);
+	// Several items picked out at once (Ctrl+click, Shift+click for a range,
+	// or a tile's tick): dragging one of them drags them all; the row below
+	// acts on them. Once any is picked, a plain click picks too, until the
+	// selection is cleared.
+	const [shelfSelected, setShelfSelected] = useState<Set<string>>(() => new Set());
+	const shelfAnchorRef = useRef<string | null>(null);
+	const selectShelf = (item: ShelfItem, e: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) => {
+		const ids = shelfItemsRef.current.map((i) => i.id);
+		setShelfSelected((current) => {
+			const next = new Set(current);
+			const anchor = shelfAnchorRef.current;
+			if (e.shiftKey && anchor && ids.includes(anchor)) {
+				const [a, b] = [ids.indexOf(anchor), ids.indexOf(item.id)].sort((x, y) => x - y);
+				for (const id of ids.slice(a, b + 1)) next.add(id);
+			} else if (next.has(item.id)) next.delete(item.id);
+			else next.add(item.id);
+			return next;
+		});
+		if (!e.shiftKey) shelfAnchorRef.current = item.id;
+	};
+	const clearShelfSelection = () => {
+		setShelfSelected(new Set());
+		shelfAnchorRef.current = null;
+	};
 	// Timestamp of the last drop onto the notch. A drop recorded during our
 	// own drag-out means the item came back to the notch (pointer still over
 	// it), which decides whether the drag cleanup clears the hover flags.
@@ -1585,14 +1630,20 @@ function App() {
 		const path = item.path;
 		const icon = shelfThumbs[path]?.thumb ?? shelfDragIcon;
 		if (!icon) return;
+		// A picked item takes every picked file with it; another just itself.
+		const paths = shelfSelected.has(item.id)
+			? shelfItems
+					.filter((i) => shelfSelected.has(i.id) && i.type === "file" && i.path)
+					.map((i) => i.path as string)
+			: [path];
 		st.dragging = true;
 		// Picking an item up is a deliberate act; don't let the post-drop
 		// auto-close fire mid-drag.
 		clearShelfCollapse();
 		shelfSelfDragRef.current = true;
 		const dragStartedAt = Date.now();
-		startDrag({ item: [path], icon })
-			.catch((err) => console.error("[shelf] drag out failed:", path, err))
+		startDrag({ item: paths, icon })
+			.catch((err) => console.error("[shelf] drag out failed:", paths, err))
 			.finally(() => {
 				shelfSelfDragRef.current = false;
 				// A drop recorded during this drag means it landed back on the
@@ -1617,6 +1668,10 @@ function App() {
 		if (st && st.id === item.id && st.dragging) return;
 		if (sendMode) {
 			togglePicked(item.id);
+			return;
+		}
+		if (e.ctrlKey || e.metaKey || e.shiftKey || shelfSelected.size > 0) {
+			selectShelf(item, e);
 			return;
 		}
 		openShelfItem(item);
@@ -1693,6 +1748,8 @@ function App() {
 	// edge, or overshooting it on the way to a control, doesn't snap it shut.
 	// Coming back in time cancels the close.
 	const releaseTimerRef = useRef<number | null>(null);
+	// A quick look's pointer is on the notch (see the quick look's check).
+	const peekPointerOnRef = useRef(false);
 	// Passing over the notch on the way to something else (a browser tab at the
 	// top of the screen) doesn't expand it; resting on it for a moment does.
 	const hoverIntentRef = useRef<number | null>(null);
@@ -1726,6 +1783,9 @@ function App() {
 			releaseDeferredRef.current = true;
 			return;
 		}
+		// A quick look with the pointer on the notch (Windows says so) stays:
+		// one opened under a still pointer gets no hover events.
+		if (peekPointerOnRef.current) return;
 		setIsHovered(false);
 		setIsNotchHovered(false);
 		if (isOpenRef.current) {
@@ -1744,7 +1804,8 @@ function App() {
 			prev === "ghelper" ||
 			prev === "tray" ||
 			prev === "wifi" ||
-			prev === "bluetooth"
+			prev === "bluetooth" ||
+			prev === "awake"
 				? restingModeRef.current
 				: prev
 		);
@@ -1821,8 +1882,49 @@ function App() {
 	}, [shelfItems]);
 	useEffect(() => {
 		if (!isOpen && !sendBusy) endSending();
+		if (!isOpen) clearShelfSelection();
 		// Only when the notch opens or closes.
 	}, [isOpen]);
+	// Picked-out items that left the shelf are no longer picked out.
+	useEffect(() => {
+		setShelfSelected((current) => {
+			const ids = new Set(shelfItems.map((i) => i.id));
+			const next = new Set([...current].filter((id) => ids.has(id)));
+			return next.size === current.size ? current : next;
+		});
+	}, [shelfItems]);
+	// The picked-out items: opened, removed, sent.
+	const shelfPicked = shelfItems.filter((i) => shelfSelected.has(i.id));
+	const removeShelfSelected = () => {
+		const next = shelfItems.filter((i) => !shelfSelected.has(i.id));
+		clearShelfSelection();
+		setShelfItems(next);
+		if (next.length === 0 && bloomMode === "shelf" && !(shelfInScroll && isOpen)) {
+			clearShelfCollapse();
+			setBloomMode(isOpen ? openingPanel() : restingModeRef.current);
+		}
+	};
+	// Keys, while the open shelf has the keyboard: Ctrl+A picks all, Delete
+	// removes the picked, Esc clears them.
+	useEffect(() => {
+		if (!isOpen || bloomMode !== "shelf" || sendMode) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+				e.preventDefault();
+				setShelfSelected(new Set(shelfItemsRef.current.map((i) => i.id)));
+			} else if (e.key === "Delete" && shelfSelected.size > 0) {
+				e.preventDefault();
+				removeShelfSelected();
+			} else if (e.key === "Escape" && shelfSelected.size > 0) {
+				e.preventDefault();
+				e.stopPropagation();
+				clearShelfSelection();
+			}
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, [isOpen, bloomMode, sendMode, shelfSelected, shelfItems]);
 	const sendTo = (device: LocalSendDevice) => {
 		const items = shelfItems
 			.filter((i) => picked.has(i.id))
@@ -2303,6 +2405,13 @@ function App() {
 	const showBtBubble = btBubbleEnabled && btConnected.length > 0 && !isOpen && isVisible && !isHidden;
 	const showShelfBubble =
 		shelfItems.length > 0 && !isOpen && isVisible && !isHidden;
+	// The tray as a bubble beside the pill, as the shelf's (on by default).
+	const [trayBubbleEnabled] = useStoredFlag("bloom-notch-tray-bubble", true);
+	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
+	useLayoutEffect(() => {
+		const width = shelfBubbleRef.current?.offsetWidth;
+		if (width && width !== shelfBubbleWidth) setShelfBubbleWidth(width);
+	});
 	restingModeRef.current = collapsedMode;
 	bloomModeRef.current = bloomMode;
 
@@ -2336,12 +2445,96 @@ function App() {
 	const trayHoverRef = useRef(0);
 	const [trayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
 	const [trayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
-	const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.right.includes("tray");
-	const notchTray = useTray(trayWidgetPlaced && trayCountShown);
+const trayWidgetPlaced = statusWidgets.left.includes("tray") || statusWidgets.right.includes("tray");
+	const notchTray = useTray((trayWidgetPlaced || trayBubbleEnabled) && trayCountShown);
+
+	// A quick look: a page opened from a bubble or a status widget (the
+	// tray) is shown while the pointer is on the notch and closes as it
+	// leaves, and isn't remembered, so the notch opens on its usual page
+	// next time. Opened from a bubble beside the pill, the notch opens at
+	// least wide enough to cover where the bubble was, so the pointer
+	// resting there stays on it.
+	const [peek, setPeek] = useState<{ page: NotchPage; width: number } | null>(null);
+	const peekRef = useRef(peek);
+	peekRef.current = peek;
+	const openPeek = (page: NotchPage, from?: HTMLElement | null) => {
+		let width = 0;
+		if (from) {
+			const r = from.getBoundingClientRect();
+			const middle = window.innerWidth / 2;
+			const reach = Math.max(Math.abs(r.left - middle), Math.abs(r.right - middle));
+			width = Math.ceil((2 * reach) / (scale || 1)) + 16;
+		}
+		setPeek({ page, width });
+		setIsHovered(true);
+		openNotch(page);
+	};
+	useEffect(() => {
+		if (peek && (!isOpen || bloomMode !== peek.page)) setPeek(null);
+	}, [isOpen, bloomMode]);
+	// Pointing at a bubble or a status widget opens its quick look only when
+	// the pointer moves onto it, and not for a moment after the notch opens,
+	// closes or changes page: then something has come under a still pointer
+	// (the Awake widget where the shelf's bubble was), which isn't pointing.
+	const modeChangedAtRef = useRef(0);
+	useEffect(() => {
+		modeChangedAtRef.current = Date.now();
+	}, [bloomMode, isOpen]);
+	const pointToOpen = (
+		timer: React.MutableRefObject<number>,
+		page: NotchPage,
+		delay: number,
+		enabled = true
+	) => ({
+		onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
+			if (!enabled || timer.current || bloomModeRef.current === page) return;
+			if (Date.now() - modeChangedAtRef.current < POINT_SETTLE_MS) return;
+			const el = e.currentTarget;
+			timer.current = window.setTimeout(() => {
+				timer.current = 0;
+				openPeek(page, el.classList.contains("activity-bubble") ? el : null);
+			}, delay);
+		},
+		onMouseLeave: () => {
+			window.clearTimeout(timer.current);
+			timer.current = 0;
+		}
+	});
+	// While a quick look is open, where the pointer is (asked of Windows a few
+	// times a second) decides: on the notch it stays, off it it closes.
+	useEffect(() => {
+		if (!peek) {
+			peekPointerOnRef.current = false;
+			return;
+		}
+		let alive = true;
+		const check = () =>
+			void invoke<[number, number] | null>("pointer_in_window")
+				.then((p) => {
+					const el = bloomRef.current;
+					if (!alive || !p || !el) return;
+					const r = el.getBoundingClientRect();
+					const on = p[0] >= r.left - 4 && p[0] <= r.right + 4 && p[1] >= r.top - 4 && p[1] <= r.bottom + 4;
+					peekPointerOnRef.current = on;
+					if (on) cancelNotchRelease();
+					else if (releaseTimerRef.current === null) releaseNotchHoverSoon();
+				})
+				.catch(() => {});
+		const first = window.setTimeout(check, 150);
+		const timer = window.setInterval(check, 250);
+		return () => {
+			alive = false;
+			window.clearTimeout(first);
+			window.clearInterval(timer);
+			peekPointerOnRef.current = false;
+		};
+	}, [peek]);
 
 	const lastPanelRef = useRef(lastPanel);
 	lastPanelRef.current = lastPanel;
 	const rememberPanel = (page: NotchPage) => {
+		// Quick looks (the tray, Awake) are never the page it reopens on.
+		if (QUICK_LOOKS.includes(page)) return;
 		if (page === lastPanelRef.current) return;
 		lastPanelRef.current = page;
 		setLastPanel(page);
@@ -2358,6 +2551,8 @@ function App() {
 		if (!isOpen || !rememberPanelEnabled) return;
 		const page = asNotchPage(bloomMode);
 		if (!page || !pageAvailable(page)) return;
+		// A quick look (the tray, Awake) isn't remembered.
+		if (peekRef.current?.page === page || QUICK_LOOKS.includes(page)) return;
 		rememberPanel(page);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [bloomMode, isOpen, rememberPanelEnabled]);
@@ -2945,16 +3140,12 @@ function App() {
 						className="passive-feature passive-feature--tray"
 						key="tray"
 						title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
-						onMouseEnter={() => {
-							window.clearTimeout(trayHoverRef.current);
-							if (trayOpensOn === "click") return;
-							trayHoverRef.current = window.setTimeout(() => openNotch("tray"), 280);
-						}}
-						onMouseLeave={() => window.clearTimeout(trayHoverRef.current)}
+						{...pointToOpen(trayHoverRef, "tray", 280, trayOpensOn !== "click")}
 						onClick={(e) => {
 							e.stopPropagation();
 							window.clearTimeout(trayHoverRef.current);
-							openNotch("tray");
+							trayHoverRef.current = 0;
+							openPeek("tray");
 						}}
 					>
 						<TrayGlyph size={14} />
@@ -2963,6 +3154,41 @@ function App() {
 						)}
 					</div>
 				);
+			case "awake": {
+				// Keep awake (a cup, accent while on) and the sleep timer (a moon):
+				// a click turns keep awake on as last set, or off; pointing at it
+				// for a moment opens its page.
+				const keep = awake.state.keep;
+				const timer = awake.state.timer;
+				const left = keep
+					? keep.until === null
+						? "∞"
+						: shortLeft(keep.until - awake.now)
+					: timer
+						? shortLeft(timer.at - awake.now)
+						: null;
+				return (
+					<div
+						className={`passive-feature passive-feature--tray passive-feature--awake${keep ? " is-on" : ""}${timer && !keep ? " is-timer" : ""}`}
+						key="awake"
+						title={
+							(keep ? "Keeping awake: click to stop" : "Keep awake: click to start") +
+							(timer ? `\nSleep timer: ${timeLeft(timer.at - awake.now)} left` : "") +
+							"\nPoint at it for durations, the sleep timer and presets"
+						}
+						{...pointToOpen(awakeHoverRef, "awake", 320)}
+						onClick={(e) => {
+							e.stopPropagation();
+							window.clearTimeout(awakeHoverRef.current);
+							awakeHoverRef.current = 0;
+							awake.toggle();
+						}}
+					>
+						{timer && !keep ? <Moon size={13} strokeWidth={2.3} /> : <Coffee size={13} strokeWidth={2.3} />}
+						{left && <span className="label">{left}</span>}
+					</div>
+				);
+			}
 			case "net":
 				return (
 					<div className="passive-feature" key="net" title="Network Speed">
@@ -3038,7 +3264,9 @@ function App() {
 		if (bloomMode === "ghelper") return 400;
 		if (bloomMode === "shelf" || bloomMode === "notes" || bloomMode === "blitzit") return 380;
 		if (bloomMode === "command-center" && isOpen) return 350;
-		if (bloomMode === "wifi" || bloomMode === "bluetooth" || bloomMode === "tray") return 350;
+		if (bloomMode === "wifi" || bloomMode === "bluetooth") return 350;
+		if (bloomMode === "awake") return 380;
+		if (bloomMode === "tray") return Math.max(350, peek?.page === "tray" ? peek.width : 0);
 		if (showMusicPlayer) {
 			const player = mediaLayout === "compact" ? 300 : 340;
 			if (!musicBelowWidgets) return player;
@@ -3082,7 +3310,9 @@ function App() {
 		if (bloomMode === "shelf") {
 			// The LocalSend row below the tiles: its buttons, or the picker.
 			if (shelfItems.length === 0) return 130 + (shelfLocalSend ? 28 : 0);
-			const actions = shelfLocalSend ? (sendMode ? 46 : 28) : 0;
+			// The row below the tiles: LocalSend's, or what to do with the
+			// picked-out items.
+			const actions = shelfLocalSend || shelfSelected.size > 0 ? (sendMode ? 46 : 28) : 0;
 			return (shelfOverflowing ? 190 : 176) + actions;
 		}
 		if (bloomMode === "notes") return 36 + notesPanelHeight(notes, notesLayout, scale);
@@ -3098,6 +3328,7 @@ function App() {
 		// Never shorter than the control center it opens from, so the pointer
 		// that clicked the tray button is still inside the notch.
 		if (bloomMode === "tray") return Math.max(36 + trayHeight, ccHeight);
+		if (bloomMode === "awake") return 36 + awakeHeight;
 		if (bloomMode === "status") return 36;
 		if (showMusicPlayer) {
 			const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
@@ -4023,6 +4254,22 @@ function App() {
 									)}
 								</AnimatePresence>
 
+								{/* Keep awake and the sleep timer, opened from the Awake status widget */}
+								<AnimatePresence>
+									{bloomMode === "awake" && (
+										<motion.div
+											key="awake-view"
+											className="notch-awake-view"
+											initial={{ opacity: 0 }}
+											animate={{ opacity: 1 }}
+											exit={{ opacity: 0, filter: "blur(4px)", transition: { duration: 0.1 } }}
+											transition={{ type: "spring", stiffness: 400, damping: 30 }}
+										>
+											<AwakePanel awake={awake} onHeightChange={setAwakeHeight} onTyping={setNotchPinned} />
+										</motion.div>
+									)}
+								</AnimatePresence>
+
 								{/* System tray, opened from the controls panel's tray button */}
 								<AnimatePresence>
 									{bloomMode === "tray" && (
@@ -4504,7 +4751,7 @@ function App() {
 																		damping: 38,
 																		mass: 0.7
 																	}}
-																	className={`shelf-tile ${item.type === "text" || (!thumb && preview?.text) ? "is-text" : ""}${sendMode ? " is-picking" : ""}${picked.has(item.id) ? " is-picked" : ""}`}
+																	className={`shelf-tile ${item.type === "text" || (!thumb && preview?.text) ? "is-text" : ""}${sendMode ? " is-picking" : ""}${picked.has(item.id) ? " is-picked" : ""}${!sendMode && shelfSelected.has(item.id) ? " is-selected" : ""}${!sendMode && shelfSelected.size > 0 ? " is-selecting" : ""}`}
 																	title={
 																		item.type === "text" ? item.text?.slice(0, 1000) : item.path
 																	}
@@ -4560,6 +4807,20 @@ function App() {
 																			{picked.has(item.id) && <Check size={11} strokeWidth={3} />}
 																		</span>
 																	)}
+																	{!sendMode && (
+																		<button
+																			type="button"
+																			className="shelf-tile-check"
+																			title={shelfSelected.has(item.id) ? "Unselect" : "Select (or Ctrl+click, Shift+click)"}
+																			onPointerDown={(e) => e.stopPropagation()}
+																			onClick={(e) => {
+																				e.stopPropagation();
+																				selectShelf(item, e);
+																			}}
+																		>
+																			{shelfSelected.has(item.id) && <Check size={10} strokeWidth={3.2} />}
+																		</button>
+																	)}
 																	<button
 																		className="shelf-tile-remove"
 																		title="Remove from shelf"
@@ -4576,7 +4837,76 @@ function App() {
 													</AnimatePresence>
 												</div>
 											)}
-											{shelfLocalSend &&
+											{!sendMode && shelfSelected.size > 0 ? (
+												<div className="shelf-actions shelf-select-bar">
+													<span className="shelf-select-count">{shelfSelected.size} selected</span>
+													<div className="shelf-select-buttons">
+														{shelfSelected.size < shelfItems.length && (
+															<button
+																type="button"
+																className="shelf-action"
+																onClick={(e) => {
+																	e.stopPropagation();
+																	setShelfSelected(new Set(shelfItems.map((i) => i.id)));
+																}}
+															>
+																All
+															</button>
+														)}
+														<button
+															type="button"
+															className="shelf-action"
+															title="Open the selected files (text is copied)"
+															onClick={(e) => {
+																e.stopPropagation();
+																shelfPicked.forEach(openShelfItem);
+															}}
+														>
+															<ExternalLink size={11} strokeWidth={2.4} />
+															Open
+														</button>
+														{shelfLocalSend && (
+															<button
+																type="button"
+																className="shelf-action"
+																title="Send the selected with LocalSend"
+																onClick={(e) => {
+																	e.stopPropagation();
+																	setPicked(new Set(shelfSelected));
+																	clearShelfSelection();
+																	setSendMode(true);
+																}}
+															>
+																<Send size={11} strokeWidth={2.4} />
+																Send
+															</button>
+														)}
+														<button
+															type="button"
+															className="shelf-action shelf-action--danger"
+															title="Remove the selected from the shelf (Delete)"
+															onClick={(e) => {
+																e.stopPropagation();
+																removeShelfSelected();
+															}}
+														>
+															<Trash2 size={11} strokeWidth={2.4} />
+															Remove
+														</button>
+														<button
+															type="button"
+															className="shelf-action shelf-action--icon"
+															title="Clear the selection (Esc)"
+															onClick={(e) => {
+																e.stopPropagation();
+																clearShelfSelection();
+															}}
+														>
+															<X size={11} strokeWidth={2.6} />
+														</button>
+													</div>
+												</div>
+											) : shelfLocalSend &&
 												(sendMode && shelfItems.length > 0 ? (
 													<LocalSendBar
 														picked={picked.size}
@@ -4644,6 +4974,52 @@ function App() {
 						>
 							<Inbox size={12} strokeWidth={2.4} />
 							<span>{shelfItems.length}</span>
+						</motion.button>
+					)}
+				</AnimatePresence>
+				{/* The tray, as a bubble on the left of the collapsed pill (past the shelf's) */}
+				<AnimatePresence onExitComplete={() => reportNotchRect.current()}>
+					{showTrayBubble && (
+						<motion.button
+							key="tray-bubble"
+							ref={trayBubbleRef}
+							type="button"
+							className={`activity-bubble tray-bubble ${isHovered ? "expanded" : ""}`}
+							aria-label="System tray"
+							title={trayOpensOn === "click" ? "System tray: click to open" : "System tray: point at it or click to open"}
+							style={{ right: "50%" }}
+							initial={{
+								opacity: 0,
+								scale: 0.4,
+								x: 28,
+								marginRight: getDynamicWidth() / 2 + 8 + (showShelfBubble ? shelfBubbleWidth + 6 : 0)
+							}}
+							animate={{
+								opacity: 1,
+								scale: 1,
+								x: 0,
+								marginRight: getDynamicWidth() / 2 + 8 + (showShelfBubble ? shelfBubbleWidth + 6 : 0)
+							}}
+							exit={{ opacity: 0, scale: 0.4, x: 28 }}
+							transition={{
+								type: "spring",
+								stiffness: 400,
+								damping: 31,
+								opacity: { duration: 0.15 }
+							}}
+							onAnimationComplete={() => reportNotchRect.current()}
+							{...pointToOpen(trayHoverRef, "tray", 280, trayOpensOn !== "click")}
+							onClick={(e) => {
+								e.stopPropagation();
+								window.clearTimeout(trayHoverRef.current);
+								trayHoverRef.current = 0;
+								openPeek("tray", e.currentTarget);
+							}}
+						>
+							<TrayGlyph size={13} />
+							{trayCountShown && notchTray && notchTray.shown.length > 0 && (
+								<span>{notchTray.shown.length}</span>
+							)}
 						</motion.button>
 					)}
 				</AnimatePresence>

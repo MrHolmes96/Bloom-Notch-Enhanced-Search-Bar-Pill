@@ -1149,6 +1149,11 @@ unsafe fn window_hidden_away(hwnd: HWND) -> bool {
         GWL_EXSTYLE, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SM_CXVIRTUALSCREEN,
         SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WS_EX_LAYERED,
     };
+    // A minimized window is open, as on the taskbar, even one its app made
+    // see-through while it's down (Spotify and other Chromium-based apps).
+    if IsIconic(hwnd).as_bool() {
+        return false;
+    }
     let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
     if ex_style & WS_EX_LAYERED.0 != 0 {
         let mut key = COLORREF(0);
@@ -1159,11 +1164,9 @@ unsafe fn window_hidden_away(hwnd: HWND) -> bool {
             && flags.0 & LWA_ALPHA.0 != 0
             && alpha == 0
         {
+            crate::services::note_left_out(hwnd, "made fully see-through");
             return true;
         }
-    }
-    if IsIconic(hwnd).as_bool() {
-        return false;
     }
     let mut rect = RECT::default();
     if GetWindowRect(hwnd, &mut rect).is_err() {
@@ -1173,7 +1176,11 @@ unsafe fn window_hidden_away(hwnd: HWND) -> bool {
     let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
     let right = left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
     let bottom = top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    rect.right <= left || rect.left >= right || rect.bottom <= top || rect.top >= bottom
+    let off = rect.right <= left || rect.left >= right || rect.bottom <= top || rect.top >= bottom;
+    if off {
+        crate::services::note_left_out(hwnd, "parked off the screen");
+    }
+    off
 }
 
 /// "End task" from the dock's menu, like the one Windows' developer settings

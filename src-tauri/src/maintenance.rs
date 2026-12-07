@@ -413,6 +413,7 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
         "startup-timing.log",
         "perf.log",
         "desktop.log",
+        "dock-windows.log",
         "tray-app-hidden.txt",
         "tray-icons.txt",
         "restarts.txt",

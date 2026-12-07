@@ -33,6 +33,8 @@ import {
 import { WidgetFace as Widget, ZONES, readFocus, writeFocus, type WidgetData } from "./widgets";
 import { QUICK_APPS, QuickApp, TrayIconImage, appKey, quickApps, readFavourites, useTray } from "./tray";
 import { TrayPanel } from "../components/TrayPanel";
+import { AwakePanel } from "../components/AwakePanel";
+import { useAwake } from "../awake";
 import "./DockWidgets.css";
 
 /**
@@ -77,6 +79,10 @@ const REVEAL_GRACE_MS = 700;
 /** A tray widget's tray: how long it stays after the pointer leaves, its width. */
 const TRAY_GRACE_MS = 450;
 const TRAY_WIDTH = 350;
+
+/** The Awake widget's panel: how long it's pointed at before it opens, its width. */
+const AWAKE_HOVER_MS = 320;
+const AWAKE_WIDTH = 370;
 
 /**
  * Its slide-out: how long the button is pointed at before it slides out, how
@@ -161,7 +167,7 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	 * A tray widget's tray, open above it (`from`: the slide-out it grew from,
 	 * which counts as on it while the pointer moves up).
 	 */
-	const [trayPop, setTrayPop] = useState<{ id: string; side: Side; from?: DOMRect } | null>(null);
+	const [trayPop, setTrayPop] = useState<{ id: string; side: Side; from?: DOMRect; kind?: "awake" } | null>(null);
 	/** A tray widget's quick apps, slid out beside it. */
 	const [slide, setSlide] = useState<{ id: string; side: Side; closing: boolean } | null>(null);
 	const slideRef = useRef(slide);
@@ -351,6 +357,8 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 	const media = useMedia(placed.has("media"));
 	const today = useTodayTasks(placed.has("tasks"));
 	const tray = useTray(placed.has("tray"));
+	const awake = useAwake(placed.has("awake"));
+	const awakeData = useMemo(() => ({ state: awake.state, now: awake.now }), [awake.state, awake.now]);
 	const ticking = ["clock", "worldclock", "focus", "date", "countdown", "progress"].some((k) => placed.has(k as WidgetKind));
 	const now = useNow(ticking, 1000);
 	const h24 = useClock24h();
@@ -365,7 +373,7 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		}),
 		[weather.temperature, weather.weatherCondition, weather.weatherIcon, weather.cityName, weather.tempUnit]
 	);
-	const data: WidgetData = { metrics, weather: weatherData, media, today, tray, now, h24 };
+	const data: WidgetData = { metrics, weather: weatherData, media, today, tray, awake: awakeData, now, h24 };
 
 	// ---- groups: the wheel flips, and a group can turn on its own
 	const flip = (item: Placed, by: number) =>
@@ -585,6 +593,36 @@ function DockWidgetsInner({ dockRef, scale, hidden, stepAside, resting }: Props)
 		return () => {
 			window.removeEventListener("dw-tray", on);
 			window.clearTimeout(slideOpenTimer.current);
+		};
+	}, [layout, editing]);
+	// The Awake widget: a click turns keep awake on or off; pointing at it for
+	// a moment opens its panel above it (the tray's pop-up, which stays and
+	// goes the same way).
+	const awakeOpenTimer = useRef(0);
+	const awakeRef = useRef(awake);
+	awakeRef.current = awake;
+	useEffect(() => {
+		const on = (e: Event) => {
+			const { id, action } = (e as CustomEvent<{ id: string; action: "hover" | "toggle" | "leave" }>).detail;
+			window.clearTimeout(awakeOpenTimer.current);
+			if (editing || action === "leave") return;
+			if (action === "toggle") {
+				awakeRef.current.toggle();
+				return;
+			}
+			const found = findItem(id);
+			if (!found || trayPopRef.current?.id === id) return;
+			awakeOpenTimer.current = window.setTimeout(() => {
+				keepTray();
+				setMenu(null);
+				setSlide(null);
+				setTrayPop({ id, side: found.side, kind: "awake" });
+			}, AWAKE_HOVER_MS);
+		};
+		window.addEventListener("dw-awake", on);
+		return () => {
+			window.removeEventListener("dw-awake", on);
+			window.clearTimeout(awakeOpenTimer.current);
 		};
 	}, [layout, editing]);
 	useEffect(() => {
@@ -1201,18 +1239,37 @@ Array.from({ length: usable(side) }, (_, cell) => {
 					);
 				})()}
 
-			{/* A tray widget's tray, above it */}
+			{/* A tray widget's tray (or the Awake widget's panel), above it */}
 			{trayPop &&
 				(() => {
 					const found = findItem(trayPop.id);
 					if (!found) return null;
 					const place = placeOf(grid, found.side, found.item);
-					const left = Math.max(8, Math.min(window.innerWidth - TRAY_WIDTH - 8, place.left + place.width / 2 - TRAY_WIDTH / 2));
+					const width = trayPop.kind === "awake" ? AWAKE_WIDTH : TRAY_WIDTH;
+					const left = Math.max(8, Math.min(window.innerWidth - width - 8, place.left + place.width / 2 - width / 2));
+					if (trayPop.kind === "awake") {
+						return (
+							<div
+								ref={trayRef}
+								className="dw-tray-pop dw-awake-pop"
+								style={{ left, bottom: bottomBand + 8, width }}
+								onPointerDown={(e) => e.stopPropagation()}
+							>
+								<AwakePanel
+									awake={awake}
+									onTyping={(typing) => {
+										trayPinned.current = typing;
+										if (typing) keepTray();
+									}}
+								/>
+							</div>
+						);
+					}
 					return (
 						<div
 							ref={trayRef}
 							className="dw-tray-pop"
-							style={{ left, bottom: bottomBand + 8, width: TRAY_WIDTH, height: trayHeight }}
+							style={{ left, bottom: bottomBand + 8, width, height: trayHeight }}
 							onPointerDown={(e) => e.stopPropagation()}
 						>
 							<TrayPanel
