@@ -122,9 +122,11 @@
 }
 
 .awake-segments .awake-seg {
-	flex: 1;
-	padding: 0 6px;
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 0 4px;
 	border-radius: 8px;
+	white-space: nowrap;
 }
 
 .awake-check {
@@ -296,4 +298,10 @@
 .light-mode .awake-custom input,
 .light-mode .awake-draft-name {
 	background: rgba(255, 255, 255, 0.8);
+}
+
+/* Windows' last-minute warning before a shut down or restart. */
+.awake-status--warn {
+	color: #f87171;
+	font-weight: 600;
 }

@@ -10,7 +10,7 @@ import { useStoredString } from "./settings/useStoredSetting";
  * kept in `bloom-awake-presets`).
  */
 
-export type TimerAction = "sleep" | "shutdown" | "lock" | "screen";
+export type TimerAction = "sleep" | "shutdown" | "restart" | "lock" | "screen";
 
 export interface AwakeKeep {
 	/** Until when (ms since 1970); null: until turned off. */
@@ -28,9 +28,26 @@ export interface AwakeTimer {
 	started: number;
 }
 
+/** A shut down or restart Windows is counting down to (its 1-minute warning). */
+export interface AwakeCountdown {
+	at: number;
+	action: TimerAction;
+}
+
 export interface AwakeState {
 	keep: AwakeKeep | null;
 	timer: AwakeTimer | null;
+	countdown?: AwakeCountdown | null;
+}
+
+/**
+ * The sleep timer to show: the one waiting, or Windows' last-minute countdown
+ * to a shut down or restart once it ran out.
+ */
+export function shownTimer(state: AwakeState): AwakeTimer | null {
+	if (state.timer) return state.timer;
+	const c = state.countdown;
+	return c ? { at: c.at, action: c.action, label: null, started: c.at - 60_000 } : null;
 }
 
 export interface AwakePreset {
@@ -53,6 +70,7 @@ export const LAST_KEEP_KEY = "bloom-awake-last";
 export const ACTIONS: { id: TimerAction; label: string; verb: string }[] = [
 	{ id: "sleep", label: "Sleep", verb: "Sleeps" },
 	{ id: "shutdown", label: "Shut down", verb: "Shuts down" },
+	{ id: "restart", label: "Restart", verb: "Restarts" },
 	{ id: "lock", label: "Lock", verb: "Locks" },
 	{ id: "screen", label: "Screen off", verb: "Screen off" }
 ];
@@ -150,7 +168,7 @@ export function useAwake(on = true): Awake {
 			void off.then((f) => f());
 		};
 	}, [on]);
-	const running = !!(state.keep?.until || state.timer);
+	const running = !!(state.keep?.until || state.timer || state.countdown);
 	useEffect(() => {
 		if (!on || !running) return;
 		setNow(Date.now());

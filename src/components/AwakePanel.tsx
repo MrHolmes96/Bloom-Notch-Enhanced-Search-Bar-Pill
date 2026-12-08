@@ -62,6 +62,9 @@ export function AwakePanel({
 
 	const keep = state.keep;
 	const timer = state.timer;
+	// Windows' 1-minute warning before a shut down or restart: Cancel aborts it.
+	const countdown = state.countdown ?? null;
+	const countdownVerb = countdown?.action === "restart" ? "Restarting" : "Shutting down";
 	const keepMinutes = keep ? (keep.until === null ? null : Math.round((keep.until - keep.started) / 60000)) : undefined;
 	const timerMinutes = timer ? Math.round((timer.at - timer.started) / 60000) : undefined;
 	const verb = ACTIONS.find((a) => a.id === (timer?.action ?? action))?.verb ?? "Sleeps";
@@ -149,10 +152,14 @@ export function AwakePanel({
 			<div className="awake-head awake-head--timer">
 				<Moon size={14} strokeWidth={2.2} className={timer ? "awake-on" : undefined} />
 				<span className="awake-title">Sleep timer</span>
-				<span className="awake-status">
-					{timer ? `${verb} in ${timeLeft(timer.at - now)}` : "Off"}
+				<span className={`awake-status${countdown ? " awake-status--warn" : ""}`}>
+					{countdown
+						? `${countdownVerb} in ${timeLeft(countdown.at - now)}`
+						: timer
+							? `${verb} in ${timeLeft(timer.at - now)}`
+							: "Off"}
 				</span>
-				{timer && (
+				{(timer || countdown) && (
 					<button type="button" className="awake-link" onClick={awake.cancelTimer}>
 						Cancel
 					</button>

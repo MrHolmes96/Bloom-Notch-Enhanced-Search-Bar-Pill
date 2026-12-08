@@ -35,7 +35,7 @@ import { BluetoothPanel } from "./components/BluetoothPanel";
 import { TrayPanel, trayPanelHeight } from "./components/TrayPanel";
 import { TrayGlyph, useTray } from "./dockWidgets/tray";
 import { AwakePanel } from "./components/AwakePanel";
-import { shortLeft, timeLeft, useAwake } from "./awake";
+import { shortLeft, shownTimer, timeLeft, useAwake } from "./awake";
 import { useStoredFlag, useStoredString } from "./settings/useStoredSetting";
 import { KeyboardLayoutMenu } from "./components/KeyboardLayoutMenu";
 import {
@@ -3242,7 +3242,7 @@ function App() {
 				// a click turns keep awake on as last set, or off; pointing at it
 				// for a moment opens its page.
 				const keep = awake.state.keep;
-				const timer = awake.state.timer;
+				const timer = shownTimer(awake.state);
 				const left = keep
 					? keep.until === null
 						? "∞"

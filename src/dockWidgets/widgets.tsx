@@ -25,7 +25,7 @@ import { formatClock } from "../hooks/useClock24h";
 import { speed, type Media, type Metrics, type TodayTasks } from "./data";
 import { TrayWidget, type TrayData } from "./tray";
 import { Coffee, Moon as MoonIcon } from "lucide-react";
-import { shortLeft, type AwakeState } from "../awake";
+import { shortLeft, shownTimer, type AwakeState } from "../awake";
 import type { WidgetKind, WidgetSize } from "./model";
 
 /** Everything the widgets read, gathered once by DockWidgets. */
@@ -281,7 +281,7 @@ export function Widget({
 			// timer; time left beside it. A click turns keep awake on as last
 			// set, or off; pointing at it opens its panel above.
 			const keep = data.awake?.state.keep ?? null;
-			const timer = data.awake?.state.timer ?? null;
+			const timer = data.awake ? shownTimer(data.awake.state) : null;
 			const now = data.awake?.now ?? Date.now();
 			const left = keep ? (keep.until === null ? "∞" : shortLeft(keep.until - now)) : timer ? shortLeft(timer.at - now) : null;
 			const say = (action: "hover" | "toggle" | "leave") =>
