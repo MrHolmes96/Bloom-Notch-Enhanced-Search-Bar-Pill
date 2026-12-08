@@ -1671,10 +1671,13 @@ function App() {
 			togglePicked(item.id);
 			return;
 		}
-		if (e.ctrlKey || e.metaKey || e.shiftKey || shelfSelected.size > 0) {
-			selectShelf(item, e);
-			return;
-		}
+		// A click picks the item or lets it go (Shift: a range); a double click
+		// opens it (its two clicks pick and let go again, so nothing changes).
+		selectShelf(item, e);
+	};
+	const handleShelfTileDoubleClick = (e: React.MouseEvent<HTMLDivElement>, item: ShelfItem) => {
+		e.stopPropagation();
+		if (sendMode) return;
 		openShelfItem(item);
 	};
 
@@ -2476,6 +2479,11 @@ function App() {
 	// icons the tray holds.
 	const trayHoverRef = useRef(0);
 	const [trayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
+	// The shelf's bubble: opens the shelf only on a click, or, as the tray's,
+	// also when pointed at for a moment (a quick look that widens the notch
+	// over the bubble). Either way it closes when the pointer leaves.
+	const [shelfOpensOn] = useStoredString("bloom-notch-shelf-open", "click");
+	const shelfHoverRef = useRef(0);
 	const [trayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const notchTray = useTray(trayBubbleEnabled && trayCountShown);
 
@@ -3363,7 +3371,9 @@ function App() {
 		if (bloomMode === "notes" && notesLayout.editorOpen) return notesEditorSize(scale).width;
 		if (bloomMode === "blitzit" && blitzitView === "board") return blitzitBoardSize(scale).width;
 		if (bloomMode === "ghelper") return 400;
-		if (bloomMode === "shelf" || bloomMode === "notes" || bloomMode === "blitzit") return 380;
+		// A shelf opened as a quick look reaches over its bubble beside the pill.
+		if (bloomMode === "shelf") return Math.max(380, peek?.page === "shelf" ? peek.width : 0);
+		if (bloomMode === "notes" || bloomMode === "blitzit") return 380;
 		if (bloomMode === "command-center" && isOpen) return 350;
 		if (bloomMode === "wifi" || bloomMode === "bluetooth") return 350;
 		if (bloomMode === "awake") return 380;
@@ -4877,12 +4887,13 @@ function App() {
 																		mass: 0.7
 																	}}
 																	className={`shelf-tile ${item.type === "text" || (!thumb && preview?.text) ? "is-text" : ""}${sendMode ? " is-picking" : ""}${picked.has(item.id) ? " is-picked" : ""}${!sendMode && shelfSelected.has(item.id) ? " is-selected" : ""}${!sendMode && shelfSelected.size > 0 ? " is-selecting" : ""}`}
-																	title={
+																	title={`${
 																		item.type === "text" ? item.text?.slice(0, 1000) : item.path
-																	}
+																	}\n\nClick to select, double-click to ${item.type === "text" ? "copy" : "open"}`}
 																	onPointerDown={(e) => handleShelfPointerDown(e, item)}
 																	onPointerMove={(e) => handleShelfPointerMove(e, item)}
 																	onClick={(e) => handleShelfTileClick(e, item)}
+																	onDoubleClick={(e) => handleShelfTileDoubleClick(e, item)}
 																>
 																	<div className="shelf-tile-preview">
 																		{item.type === "text" ? (
@@ -4936,7 +4947,7 @@ function App() {
 																		<button
 																			type="button"
 																			className="shelf-tile-check"
-																			title={shelfSelected.has(item.id) ? "Unselect" : "Select (or Ctrl+click, Shift+click)"}
+																			title={shelfSelected.has(item.id) ? "Unselect" : "Select (or click the file; Shift+click for a range)"}
 																			onPointerDown={(e) => e.stopPropagation()}
 																			onClick={(e) => {
 																				e.stopPropagation();
@@ -5091,8 +5102,17 @@ function App() {
 								opacity: { duration: 0.15 }
 							}}
 							onAnimationComplete={() => reportNotchRect.current()}
+							title={shelfOpensOn === "hover" ? "Shelf: point at it or click to open" : "Shelf: click to open"}
+							{...pointToOpen(shelfHoverRef, "shelf", 280, shelfOpensOn === "hover")}
 							onClick={(e) => {
 								e.stopPropagation();
+								window.clearTimeout(shelfHoverRef.current);
+								shelfHoverRef.current = 0;
+								if (shelfOpensOn === "hover") {
+									// As the tray: a quick look that closes when the pointer leaves.
+									openPeek("shelf", e.currentTarget);
+									return;
+								}
 								setIsHovered(true);
 								openNotch("shelf");
 							}}

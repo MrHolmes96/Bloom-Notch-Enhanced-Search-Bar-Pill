@@ -2349,17 +2349,10 @@ unsafe fn desktop_bare(my_process_id: u32) -> (bool, Option<String>) {
             let program = crate::commands::any_process_path(pid)
                 .and_then(|path| path.rsplit('\\').next().map(str::to_string))
                 .unwrap_or_default();
-            let mut text = [0u16; 128];
-            let length =
-                windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text) as usize;
-            let title = String::from_utf16_lossy(&text[..length.min(text.len())]);
-            (
-                false,
-                Some(format!(
-                    "{program} \u{201c}{title}\u{201d} ({})",
-                    class_of(hwnd)
-                )),
-            )
+            // The program and its window's kind only: never the window's
+            // title, which can be a page or file name (desktop.log goes into
+            // diagnostics).
+            (false, Some(format!("{program} ({})", class_of(hwnd))))
         }
     }
 }
@@ -4701,10 +4694,12 @@ pub unsafe fn note_left_out(hwnd: HWND, why: &str) {
         .and_then(|path| path.rsplit('\\').next().map(str::to_string))
         .unwrap_or_default();
     let minimized = windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool();
+    // The program and its window's kind, never the title (diagnostics).
     crate::perf_log::note_to(
         "dock-windows.log",
         &format!(
-            "left out of the dock: {program} \u{201c}{title}\u{201d}{}: {why}",
+            "left out of the dock: {program} ({}){}: {why}",
+            class_of(hwnd),
             if minimized { " (minimized)" } else { "" }
         ),
     );

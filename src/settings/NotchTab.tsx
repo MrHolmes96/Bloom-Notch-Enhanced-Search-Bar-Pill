@@ -125,6 +125,7 @@ export function NotchTab({
 	const [shelfLocalSend, setShelfLocalSend] = useStoredFlag("bloom-shelf-localsend", true);
 	// The tray status widget (App.tsx): opens on hover or on click; its count.
 	const [trayOpensOn, setTrayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
+	const [shelfOpensOn, setShelfOpensOn] = useStoredString("bloom-notch-shelf-open", "click");
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const [trayBubble, setTrayBubble] = useStoredFlag("bloom-notch-tray-bubble", true);
 	const [trayBubbleSide, setTrayBubbleSide] = useStoredString("bloom-notch-tray-bubble-side", "left");
@@ -275,6 +276,24 @@ export function NotchTab({
 			<>
 				<div className="setting-group-label">Shelf</div>
 				<div className="setting-group">
+					<SettingRow
+						icon={Archive}
+						label="Shelf Opens"
+						desc={
+							shelfOpensOn === "hover"
+								? "When you point at the shelf's bubble for a moment (or click it)"
+								: "Only when you click the shelf's bubble"
+						}
+					>
+						<select
+							className="settings-select"
+							value={shelfOpensOn === "hover" ? "hover" : "click"}
+							onChange={(e) => setShelfOpensOn(e.target.value)}
+						>
+							<option value="click">On click</option>
+							<option value="hover">On hover</option>
+						</select>
+					</SettingRow>
 					<SettingRow
 						icon={Archive}
 						label="Keep Items"

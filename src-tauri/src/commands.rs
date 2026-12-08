@@ -3676,7 +3676,32 @@ pub async fn restart_bloom(handle: AppHandle) {
     crate::taskbar_progress::restore();
     crate::snap_borders::stop();
     close_single_instance_handles();
-    handle.restart();
+    // The next Bloom is started, then this one ends at once. Tauri's own
+    // restart ends the event loop from this thread while the main thread is
+    // still answering window messages, which panicked there ("cannot move
+    // state from Destroyed") and took Bloom down without the next one: what
+    // happened most nights after the web view's process exited.
+    let started = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+    });
+    match started {
+        Ok(_) => {
+            // Bloom's own tray icon goes with it rather than lingering.
+            handle.cleanup_before_exit();
+            unsafe {
+                use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+                let _ = TerminateProcess(GetCurrentProcess(), 0);
+            }
+        }
+        Err(e) => {
+            crate::utils::note_crash(&format!(
+                "Restart: the next Bloom didn't start ({e}); restarting the usual way"
+            ));
+            handle.restart();
+        }
+    }
 }
 
 #[tauri::command]
