@@ -20,7 +20,7 @@ import {
 	runSearch,
 	sortResults
 } from "./engine";
-import { boost, queryHistory, recentHistory, recordUse } from "./history";
+import { boost, queryHistory, recentHistory, recordUse, refreshPrivacy } from "./history";
 import { Glyph, ResultIcon, clearIconCache } from "./icons";
 import { copy } from "./ops";
 import { clearBookmarkCache } from "./plugins/web";
@@ -215,6 +215,8 @@ export default function Launcher() {
 			});
 		});
 		const unlistenFocus = appWindow.onFocusChanged(({ payload: focused }) => {
+			// Windows' privacy choices, as they are now (history.ts).
+			if (focused) refreshPrivacy();
 			if (!focused && configRef.current.hideOnBlur) void appWindow.hide();
 		});
 		return () => {

@@ -77,10 +77,10 @@ pub(crate) fn describe(hwnd: HWND) -> Option<String> {
         let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| !owner.0.is_null());
         Some(format!(
-            "{} | {} | \"{}\" | {}x{} at {},{} | cloaked={} | style={:#010x} ex={:#010x} owned={}",
+            "{} | {} | title of {} characters | {}x{} at {},{} | cloaked={} | style={:#010x} ex={:#010x} owned={}",
             program.rsplit('\\').next().unwrap_or(&program),
             String::from_utf16_lossy(&class[..class_len.min(128)]),
-            String::from_utf16_lossy(&title[..title_len.min(128)]),
+            title_len.min(128),
             rect.right - rect.left,
             rect.bottom - rect.top,
             rect.left,

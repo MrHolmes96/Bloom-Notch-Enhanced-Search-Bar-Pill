@@ -350,10 +350,11 @@ fn shell_windows() -> String {
         );
         let mut rect = RECT::default();
         let _ = GetWindowRect(hwnd, &mut rect);
+        // The title's length only: a title can name a file or a page.
         lines.push(format!(
-            "{program} | {} | \"{}\" | visible={} cloaked={} | {}x{}",
+            "{program} | {} | title of {} characters | visible={} cloaked={} | {}x{}",
             String::from_utf16_lossy(&class[..class_len.min(128)]),
-            String::from_utf16_lossy(&title[..title_len.min(128)]),
+            title_len.min(128),
             IsWindowVisible(hwnd).as_bool(),
             cloaked != 0,
             rect.right - rect.left,
@@ -387,15 +388,19 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
+    // Nothing personal leaves in it: every file goes through `private_text`
+    // (your user folder and user name taken out), and the logs themselves
+    // never hold window titles, tray tooltips or what notifications said.
+    let private = crate::utils::private_text;
     zip.start_file("health.txt", options)
         .map_err(|e| e.to_string())?;
-    zip.write_all(health(app).as_bytes())
+    zip.write_all(private(&health(app)).as_bytes())
         .map_err(|e| e.to_string())?;
     if zip.start_file("shell-windows.txt", options).is_ok() {
-        let _ = zip.write_all(shell_windows().as_bytes());
+        let _ = zip.write_all(private(&shell_windows()).as_bytes());
     }
     if zip.start_file("shell-events.txt", options).is_ok() {
-        let _ = zip.write_all(crate::shell_probe::report().as_bytes());
+        let _ = zip.write_all(private(&crate::shell_probe::report()).as_bytes());
     }
     // The logs only: never settings.json (sign-in tokens), and nothing that
     // holds what notifications said.
@@ -424,7 +429,7 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
     ] {
         if let Ok(bytes) = std::fs::read(data.join(name)) {
             if zip.start_file(name, options).is_ok() {
-                let _ = zip.write_all(&bytes);
+                let _ = zip.write_all(private(&String::from_utf8_lossy(&bytes)).as_bytes());
             }
         }
     }
@@ -438,7 +443,7 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
         let lines: Vec<&str> = text.lines().collect();
         let tail = lines[lines.len().saturating_sub(300)..].join("\n");
         if zip.start_file("ghelper-app-log.txt", options).is_ok() {
-            let _ = zip.write_all(tail.as_bytes());
+            let _ = zip.write_all(private(&tail).as_bytes());
         }
     }
     zip.finish().map_err(|e| e.to_string())?;

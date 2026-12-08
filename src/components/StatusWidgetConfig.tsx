@@ -1,23 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import {
-	DndContext,
-	DragOverlay,
-	PointerSensor,
-	useSensor,
-	useSensors,
-	useDroppable,
-	useDraggable,
-	rectIntersection,
-	type DragEndEvent,
-	type DragStartEvent
-} from "@dnd-kit/core";
-import {
-	SortableContext,
-	horizontalListSortingStrategy,
-	useSortable,
-	arrayMove
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { useState, useEffect, type ReactNode } from "react";
 import {
 	CloudSun,
 	BatteryFull,
@@ -26,10 +7,14 @@ import {
 	HardDrive,
 	ArrowUpDown,
 	Coffee,
+	LayoutGrid,
 	X,
 	ArrowLeftRight,
 	ChevronUp,
-	ChevronDown
+	ChevronDown,
+	ChevronRight,
+	Plus,
+	Clock
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 
@@ -41,28 +26,48 @@ export interface WidgetConfig {
 interface WidgetDef {
 	id: string;
 	label: string;
+	/** What it shows, for the list. */
+	about?: string;
 	icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
 	color: string;
 }
 
 const WIDGET_DEFS: WidgetDef[] = [
-	{ id: "weather", label: "Weather", icon: CloudSun, color: "#60a5fa" },
-	{ id: "battery", label: "Battery", icon: BatteryFull, color: "#4ade80" },
-	{ id: "cpu", label: "CPU", icon: Cpu, color: "#f97316" },
-	{ id: "ram", label: "RAM", icon: MemoryStick, color: "#a78bfa" },
-	{ id: "disk", label: "Disk", icon: HardDrive, color: "#38bdf8" },
-	{ id: "net", label: "Net", icon: ArrowUpDown, color: "#2dd4bf" },
-	{ id: "awake", label: "Awake", icon: Coffee, color: "#fbbf24" }
+	{ id: "weather", label: "Weather", icon: CloudSun, color: "#60a5fa" , about: "Temperature and the sky, for your city" },
+	{ id: "battery", label: "Battery", icon: BatteryFull, color: "#4ade80" , about: "Charge level, and charging" },
+	{ id: "cpu", label: "CPU", icon: Cpu, color: "#f97316" , about: "How busy the processor is" },
+	{ id: "ram", label: "RAM", icon: MemoryStick, color: "#a78bfa" , about: "How much memory is in use" },
+	{ id: "disk", label: "Disk", icon: HardDrive, color: "#38bdf8" , about: "Free space on the system drive" },
+	{ id: "net", label: "Net", icon: ArrowUpDown, color: "#2dd4bf" , about: "Upload and download speed" },
+	{ id: "awake", label: "Awake", icon: Coffee, color: "#fbbf24" , about: "Keep awake and the sleep timer" },
+	{ id: "tray", label: "Tray", icon: LayoutGrid, color: "#f472b6" , about: "The system tray's icons" }
 ];
 
-/**
- * A stored widget list with only widgets that still exist: the tray was a
- * status widget once and is now the tray widget beside the notch, so a list
- * saved with it shows without it.
- */
+/** A stored widget list with only widgets that exist. */
 export function knownWidgets(config: WidgetConfig): WidgetConfig {
 	const known = (id: string) => WIDGET_DEFS.some((w) => w.id === id);
 	return { left: config.left.filter(known), right: config.right.filter(known) };
+}
+
+/** Set once the tray's old settings were turned into its place in the list. */
+export const TRAY_WIDGET_MIGRATED = "bloom-notch-tray-widget-v2";
+
+/**
+ * The tray was set on its own (bloom-notch-tray-bubble: on or off,
+ * bloom-notch-tray-bubble-side: left or right); it is a widget of the list
+ * now. Once: an enabled tray takes its place at that side's outer end.
+ * Returns the new list, or null when there is nothing to change.
+ */
+export function migrateTrayWidget(
+	config: WidgetConfig,
+	read: (key: string) => string | null
+): WidgetConfig | null {
+	if (read(TRAY_WIDGET_MIGRATED) === "true") return null;
+	if (config.left.includes("tray") || config.right.includes("tray")) return null;
+	if (read("bloom-notch-tray-bubble") === "false") return { ...config };
+	return read("bloom-notch-tray-bubble-side") === "right"
+		? { left: config.left, right: [...config.right, "tray"] }
+		: { left: ["tray", ...config.left], right: config.right };
 }
 
 const DEFAULT_CONFIG: WidgetConfig = {
@@ -72,132 +77,72 @@ const DEFAULT_CONFIG: WidgetConfig = {
 
 const MAX_PER_ZONE = 2;
 
-/* ── Draggable pool chip ── */
-function PoolChip({ id }: { id: string }) {
-	const def = WIDGET_DEFS.find((w) => w.id === id)!;
-	const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id });
-	const Icon = def.icon;
-	return (
-		<div
-			ref={setNodeRef}
-			className={`widget-pill widget-pill--available ${isDragging ? "dragging" : ""}`}
-			{...listeners}
-			{...attributes}
-		>
-			<Icon size={12} strokeWidth={2} style={{ color: def.color }} />
-			<span>{def.label}</span>
-		</div>
-	);
-}
+const defOf = (id: string) => WIDGET_DEFS.find((w) => w.id === id);
 
-/* ── Sortable placed chip ── */
-function SortablePlacedChip({
-	id,
-	idx,
-	total,
-	onSwap,
-	onRemove,
-	onMove
-}: {
-	id: string;
-	idx: number;
-	total: number;
-	onSwap: (id: string) => void;
-	onRemove: (id: string) => void;
-	onMove: (id: string, dir: -1 | 1) => void;
-}) {
-	const def = WIDGET_DEFS.find((w) => w.id === id)!;
-	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-		id
-	});
-
-	const style = {
-		transform: CSS.Transform.toString(transform),
-		transition,
-		opacity: isDragging ? 0.4 : 1,
-		zIndex: isDragging ? 50 : ("auto" as const)
-	};
-
-	const Icon = def.icon;
-
-	return (
-		<div
-			ref={setNodeRef}
-			style={style}
-			className={`widget-pill widget-pill--placed ${isDragging ? "dragging" : ""}`}
-		>
-			<div {...attributes} {...listeners} className="widget-pill-drag-handle">
-				<Icon size={12} strokeWidth={2} style={{ color: def.color }} />
-				<span>{def.label}</span>
-			</div>
-			<div className="widget-pill-btns">
-				{idx > 0 && (
-					<button className="widget-pill-btn" onClick={() => onMove(id, -1)}>
-						<ChevronUp size={9} />
-					</button>
-				)}
-				{idx < total - 1 && (
-					<button className="widget-pill-btn" onClick={() => onMove(id, 1)}>
-						<ChevronDown size={9} />
-					</button>
-				)}
-				<button className="widget-pill-btn" title="Swap side" onClick={() => onSwap(id)}>
-					<ArrowLeftRight size={9} />
-				</button>
-				<button
-					className="widget-pill-btn widget-pill-btn--x"
-					title="Remove"
-					onClick={() => onRemove(id)}
-				>
-					<X size={10} />
-				</button>
-			</div>
-		</div>
-	);
-}
-
-/* ── Droppable zone ── */
-function DropZone({
+/* ── A widget in the active group ── */
+function ActiveRow({
 	id,
 	side,
-	items,
+	idx,
+	total,
+	open,
+	onToggle,
+	onMove,
 	onSwap,
 	onRemove,
-	onMove
+	canSwap,
+	settings
 }: {
 	id: string;
 	side: "left" | "right";
-	items: string[];
-	onSwap: (id: string) => void;
-	onRemove: (id: string) => void;
-	onMove: (id: string, dir: -1 | 1) => void;
+	idx: number;
+	total: number;
+	open: boolean;
+	onToggle: () => void;
+	onMove: (dir: -1 | 1) => void;
+	onSwap: () => void;
+	onRemove: () => void;
+	canSwap: boolean;
+	settings: ReactNode;
 }) {
-	const { setNodeRef, isOver } = useDroppable({ id });
+	const def = defOf(id);
+	if (!def) return null;
+	const Icon = def.icon;
 	return (
-		<div
-			ref={setNodeRef}
-			className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}
-		>
-			<span className="widget-config-side">{side === "left" ? "Left" : "Right"}</span>
-			<div className="widget-config-chips">
-				<SortableContext items={items} strategy={horizontalListSortingStrategy}>
-					{items.length > 0 ? (
-						items.map((itemId, i) => (
-							<SortablePlacedChip
-								key={itemId}
-								id={itemId}
-								idx={i}
-								total={items.length}
-								onSwap={onSwap}
-								onRemove={onRemove}
-								onMove={onMove}
-							/>
-						))
-					) : (
-						<span className="widget-config-empty">Drop here</span>
-					)}
-				</SortableContext>
+		<div className={`wl-item${open ? " is-open" : ""}`}>
+			<div className="wl-row">
+				<button type="button" className="wl-expand" onClick={onToggle} aria-expanded={open} title={open ? "Hide its settings" : "Show its settings"}>
+					<ChevronRight size={13} strokeWidth={2.4} className="wl-chevron" />
+					<span className="wl-icon" style={{ color: def.color }}>
+						<Icon size={13} strokeWidth={2.2} />
+					</span>
+					<span className="wl-text">
+						<span className="wl-name">{def.label}</span>
+						{def.about && <span className="wl-about">{def.about}</span>}
+					</span>
+				</button>
+				<div className="wl-actions">
+					<button type="button" className="wl-btn" title="Move left in the notch" disabled={idx === 0} onClick={() => onMove(-1)}>
+						<ChevronUp size={12} />
+					</button>
+					<button type="button" className="wl-btn" title="Move right in the notch" disabled={idx === total - 1} onClick={() => onMove(1)}>
+						<ChevronDown size={12} />
+					</button>
+					<button
+						type="button"
+						className="wl-btn"
+						title={canSwap ? `Move to the ${side === "left" ? "right" : "left"} side` : "The other side is full"}
+						disabled={!canSwap}
+						onClick={onSwap}
+					>
+						<ArrowLeftRight size={12} />
+					</button>
+					<button type="button" className="wl-btn wl-btn--x" title="Remove" onClick={onRemove}>
+						<X size={12} />
+					</button>
+				</div>
 			</div>
+			{open && <div className="wl-settings">{settings ?? <span className="wl-none">This widget has no settings.</span>}</div>}
 		</div>
 	);
 }
@@ -206,193 +151,150 @@ function DropZone({
 interface StatusWidgetConfigProps {
 	value: WidgetConfig;
 	onChange: (config: WidgetConfig) => void;
+	/** A widget's own settings, shown under it when it is opened. */
+	renderSettings?: (id: string) => ReactNode;
+	/** The clock's settings (it always sits in the middle). */
+	clockSettings?: ReactNode;
 }
 
-export function StatusWidgetConfig({ value, onChange }: StatusWidgetConfigProps) {
+/**
+ * Settings > Notch > Status Widgets: the widgets in the notch, grouped by the
+ * side they sit on (left and right of the clock, at most two each), each with
+ * an arrow that opens its own settings under it; then the ones not in use,
+ * each added to a side with a click.
+ */
+export function StatusWidgetConfig({ value, onChange, renderSettings, clockSettings }: StatusWidgetConfigProps) {
 	const [config, setConfig] = useState<WidgetConfig>(() => value || DEFAULT_CONFIG);
-	const [activeId, setActiveId] = useState<string | null>(null);
-	const draggedFromZone = useRef<"left" | "right" | null>(null);
+	const [open, setOpen] = useState<string | null>(null);
 
 	useEffect(() => {
 		setConfig(value || DEFAULT_CONFIG);
 	}, [value]);
 
-	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
-
-	const allPlaced = new Set([...config.left, ...config.right]);
-	const pool = WIDGET_DEFS.filter((w) => !allPlaced.has(w.id)).map((w) => w.id);
+	const placed = new Set([...config.left, ...config.right]);
+	const pool = WIDGET_DEFS.filter((w) => !placed.has(w.id));
 
 	const emit = (next: WidgetConfig) => {
 		setConfig(next);
 		onChange(next);
 	};
-
 	const remove = (id: string) => {
-		emit({
-			left: config.left.filter((x) => x !== id),
-			right: config.right.filter((x) => x !== id)
-		});
+		if (open === id) setOpen(null);
+		emit({ left: config.left.filter((x) => x !== id), right: config.right.filter((x) => x !== id) });
 	};
-
 	const swapSide = (id: string) => {
 		if (config.left.includes(id)) {
 			emit({ left: config.left.filter((x) => x !== id), right: [...config.right, id] });
 		} else {
-			emit({ right: config.right.filter((x) => x !== id), left: [...config.left, id] });
+			emit({ right: config.right.filter((x) => x !== id), left: [id, ...config.left] });
 		}
 	};
-
-	const moveInSide = (id: string, dir: -1 | 1) => {
-		for (const side of ["left", "right"] as const) {
-			const arr = config[side];
-			const idx = arr.indexOf(id);
-			if (idx === -1) continue;
-			const swap = idx + dir;
-			if (swap < 0 || swap >= arr.length) return;
-			emit({ ...config, [side]: arrayMove(arr, idx, swap) });
-			return;
-		}
+	const move = (side: "left" | "right", id: string, dir: -1 | 1) => {
+		const arr = [...config[side]];
+		const i = arr.indexOf(id);
+		const j = i + dir;
+		if (i < 0 || j < 0 || j >= arr.length) return;
+		[arr[i], arr[j]] = [arr[j], arr[i]];
+		emit({ ...config, [side]: arr });
 	};
-
-	const getZoneOf = (itemId: string): "left" | "right" | "pool" | null => {
-		if (config.left.includes(itemId)) return "left";
-		if (config.right.includes(itemId)) return "right";
-		if (pool.includes(itemId)) return "pool";
-		return null;
+	const add = (id: string, side: "left" | "right") => {
+		if (config[side].length >= MAX_PER_ZONE) return;
+		// A new widget goes next to the clock on its side.
+		emit({ ...config, [side]: side === "left" ? [...config.left, id] : [id, ...config.right] });
+		setOpen(id);
 	};
-
-	const handleDragStart = useCallback(
-		(event: DragStartEvent) => {
-			const id = event.active.id as string;
-			setActiveId(id);
-			const zone = getZoneOf(id);
-			draggedFromZone.current = zone === "pool" ? null : (zone as "left" | "right" | null);
-		},
-		[config, pool]
-	);
-
-	const handleDragEnd = useCallback(
-		(event: DragEndEvent) => {
-			const { active, over } = event;
-			setActiveId(null);
-			if (!over) return;
-
-			const itemId = active.id as string;
-			const overId = over.id as string;
-			const sourceZone = draggedFromZone.current;
-			const isPoolItem = pool.includes(itemId);
-
-			// Determine target zone
-			let targetZone: "left" | "right" | null = null;
-			if (overId === "zone-left" || overId === "zone-right") {
-				targetZone = overId === "zone-left" ? "left" : "right";
-			} else if (config.left.includes(overId)) {
-				targetZone = "left";
-			} else if (config.right.includes(overId)) {
-				targetZone = "right";
-			}
-
-			// Pool item → add to zone
-			if (isPoolItem && targetZone) {
-				if (config[targetZone].length >= MAX_PER_ZONE) return;
-				emit({ ...config, [targetZone]: [...config[targetZone], itemId] });
-				return;
-			}
-
-			// Zone item → reorder or move
-			if (sourceZone && targetZone) {
-				if (sourceZone === targetZone) {
-					// Reorder within zone
-					const arr = config[sourceZone];
-					const oldIdx = arr.indexOf(itemId);
-					const newIdx = arr.indexOf(overId);
-					if (oldIdx !== -1 && newIdx !== -1 && oldIdx !== newIdx) {
-						emit({ ...config, [sourceZone]: arrayMove(arr, oldIdx, newIdx) });
-					}
-				} else {
-					// Move between zones
-					if (config[targetZone].length >= MAX_PER_ZONE) return;
-					const newSource = config[sourceZone].filter((x) => x !== itemId);
-					const targetArr = [...config[targetZone]];
-					const insertIdx = targetArr.indexOf(overId);
-					if (insertIdx >= 0) {
-						targetArr.splice(insertIdx, 0, itemId);
-					} else {
-						targetArr.push(itemId);
-					}
-					emit({ ...config, [sourceZone]: newSource, [targetZone]: targetArr });
-				}
-				return;
-			}
-
-			// Pool item missed all zones — check pointer overlap for empty zones
-			if (isPoolItem && !targetZone && active.rect.current.initial) {
-				const rect = active.rect.current.initial;
-				const delta = event.delta;
-				const cx = rect.left + rect.width / 2 + delta.x;
-				const cy = rect.top + rect.height / 2 + delta.y;
-
-				for (const side of ["left", "right"] as const) {
-					if (config[side].length >= MAX_PER_ZONE) continue;
-					const el = document.getElementById(`zone-${side}`);
-					if (!el) continue;
-					const r = el.getBoundingClientRect();
-					if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
-						emit({ ...config, [side]: [...config[side], itemId] });
-						return;
-					}
-				}
-			}
-		},
-		[config, pool]
-	);
-
-	const activeDef = activeId ? WIDGET_DEFS.find((w) => w.id === activeId) : null;
+	const other = (side: "left" | "right") => (side === "left" ? "right" : "left");
 
 	return (
-		<DndContext
-			sensors={sensors}
-			collisionDetection={rectIntersection}
-			onDragStart={handleDragStart}
-			onDragEnd={handleDragEnd}
-		>
-			<div className="widget-config">
-				<DropZone
-					id="zone-left"
-					side="left"
-					items={config.left}
-					onSwap={swapSide}
-					onRemove={remove}
-					onMove={moveInSide}
-				/>
-				<DropZone
-					id="zone-right"
-					side="right"
-					items={config.right}
-					onSwap={swapSide}
-					onRemove={remove}
-					onMove={moveInSide}
-				/>
-
-				{pool.length > 0 && (
-					<div className="widget-config-pool">
-						<div className="widget-config-pool-chips">
-							{pool.map((id) => (
-								<PoolChip key={id} id={id} />
-							))}
-						</div>
+		<div className="wl">
+			<div className="wl-heading">In the notch</div>
+			{clockSettings !== undefined && (
+				<div className={`wl-item wl-item--fixed${open === "clock" ? " is-open" : ""}`}>
+					<div className="wl-row">
+						<button
+							type="button"
+							className="wl-expand"
+							onClick={() => setOpen(open === "clock" ? null : "clock")}
+							aria-expanded={open === "clock"}
+						>
+							<ChevronRight size={13} strokeWidth={2.4} className="wl-chevron" />
+							<span className="wl-icon" style={{ color: "#e5e7eb" }}>
+								<Clock size={13} strokeWidth={2.2} />
+							</span>
+							<span className="wl-text">
+								<span className="wl-name">Clock</span>
+								<span className="wl-about">Always in the middle</span>
+							</span>
+						</button>
 					</div>
-				)}
-			</div>
-
-			<DragOverlay>
-				{activeDef ? (
-					<div className="widget-pill widget-pill--dragging">
-						<activeDef.icon size={12} strokeWidth={2} style={{ color: activeDef.color }} />
-						<span>{activeDef.label}</span>
+					{open === "clock" && <div className="wl-settings">{clockSettings}</div>}
+				</div>
+			)}
+			{(["left", "right"] as const).map((side) => (
+				<div className="wl-side" key={side}>
+					<div className="wl-side-label">
+						{side === "left" ? "Left of the clock" : "Right of the clock"}
+						<span className="wl-count">
+							{config[side].length}/{MAX_PER_ZONE}
+						</span>
 					</div>
-				) : null}
-			</DragOverlay>
-		</DndContext>
+					{config[side].length === 0 && <div className="wl-empty">Nothing here: add a widget below.</div>}
+					{config[side].map((id, idx) => (
+						<ActiveRow
+							key={id}
+							id={id}
+							side={side}
+							idx={idx}
+							total={config[side].length}
+							open={open === id}
+							onToggle={() => setOpen(open === id ? null : id)}
+							onMove={(dir) => move(side, id, dir)}
+							onSwap={() => swapSide(id)}
+							onRemove={() => remove(id)}
+							canSwap={config[other(side)].length < MAX_PER_ZONE}
+							settings={renderSettings?.(id)}
+						/>
+					))}
+				</div>
+			))}
+			{pool.length > 0 && (
+				<>
+					<div className="wl-heading">Not in use</div>
+					{pool.map((def) => {
+						const Icon = def.icon;
+						return (
+							<div className="wl-item wl-item--pool" key={def.id}>
+								<div className="wl-row">
+									<div className="wl-expand wl-expand--static">
+										<span className="wl-icon" style={{ color: def.color }}>
+											<Icon size={13} strokeWidth={2.2} />
+										</span>
+										<span className="wl-text">
+											<span className="wl-name">{def.label}</span>
+											{def.about && <span className="wl-about">{def.about}</span>}
+										</span>
+									</div>
+									<div className="wl-actions">
+										{(["left", "right"] as const).map((side) => (
+											<button
+												type="button"
+												key={side}
+												className="wl-add"
+												disabled={config[side].length >= MAX_PER_ZONE}
+												title={config[side].length >= MAX_PER_ZONE ? `The ${side} side is full` : `Add on the ${side}`}
+												onClick={() => add(def.id, side)}
+											>
+												<Plus size={11} strokeWidth={2.6} />
+												{side === "left" ? "Left" : "Right"}
+											</button>
+										))}
+									</div>
+								</div>
+							</div>
+						);
+					})}
+				</>
+			)}
+		</div>
 	);
 }

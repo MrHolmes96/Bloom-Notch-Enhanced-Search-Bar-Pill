@@ -362,6 +362,7 @@ fn main() {
             download_details::download_details,
             commands::set_dock_widget_rects,
             commands::pointer_in_window,
+            commands::windows_privacy,
             awake::awake_state,
             awake::awake_keep,
             awake::awake_stop,

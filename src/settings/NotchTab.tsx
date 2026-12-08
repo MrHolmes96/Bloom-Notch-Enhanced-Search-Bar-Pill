@@ -15,6 +15,7 @@ import {
 	Send,
 	LayoutGrid,
 	Hash,
+	Clock,
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
@@ -127,12 +128,160 @@ export function NotchTab({
 	const [trayOpensOn, setTrayOpensOn] = useStoredString("bloom-notch-tray-open", "hover");
 	const [shelfOpensOn, setShelfOpensOn] = useStoredString("bloom-notch-shelf-open", "click");
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
-	const [trayBubble, setTrayBubble] = useStoredFlag("bloom-notch-tray-bubble", true);
-	const [trayBubbleSide, setTrayBubbleSide] = useStoredString("bloom-notch-tray-bubble-side", "left");
+	const [clock24h, setClock24h] = useStoredFlag("bloom-time-format-24h", false);
 	const [trayStyle, setTrayStyle] = useStoredString("bloom-notch-tray-style", "separate");
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
 		"10"
+	);
+
+	// The weather's settings: in its own section, and under the Weather
+	// widget in Status Widgets.
+	const weatherControls = (
+		<>
+					<SettingRow
+						icon={CloudSun}
+						label="Weather Status"
+						desc={cityName || "Pick your city below"}
+						divider={false}
+					>
+						<div className="weather-controls">
+							<div className="unit-toggle-minimal" onClick={toggleTempUnit}>
+								<span className={!tempUnitFahrenheit ? "active" : ""}>C</span>
+								<span className={tempUnitFahrenheit ? "active" : ""}>F</span>
+							</div>
+							<label className="toggle-switch">
+								<input type="checkbox" checked={weatherEnabled} onChange={toggleWeather} />
+								<span className="slider"></span>
+							</label>
+						</div>
+					</SettingRow>
+
+					{weatherEnabled && (
+						<div className="manual-city-input">
+							<div className="city-input-row">
+								<input
+									type="text"
+									placeholder="Search city..."
+									value={cityName}
+									onChange={(e) => setCityName(e.target.value)}
+									onFocus={() => citySearchResults.length > 0 && setShowCityDropdown(true)}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" && citySearchResults.length > 0) {
+											e.preventDefault();
+											selectCity(citySearchResults[0]);
+										}
+										if (e.key === "Escape") {
+											setShowCityDropdown(false);
+										}
+									}}
+									onBlur={() => setTimeout(() => setShowCityDropdown(false), 150)}
+								/>
+								{cityName && (
+									<button
+										className="city-clear-btn"
+										onMouseDown={(e) => {
+											e.preventDefault();
+											handleCityClear();
+										}}
+										title="Clear city"
+									>
+										<X size={10} strokeWidth={2.5} />
+									</button>
+								)}
+							</div>
+							{showCityDropdown && citySearchResults.length > 0 && (
+								<div className="city-dropdown">
+									{citySearchResults.map((city) => (
+										<button
+											key={`${city.name}-${city.latitude}`}
+											className="city-dropdown-item"
+											onMouseDown={(e) => {
+												e.preventDefault();
+												selectCity(city);
+											}}
+										>
+											<span className="city-dropdown-name">{city.name}</span>
+											<span className="city-dropdown-country">{city.country}</span>
+										</button>
+									))}
+								</div>
+							)}
+						</div>
+					)}
+		</>
+	);
+	// The tray widget's settings, under it in Status Widgets.
+	const traySettings = (
+		<>
+			<SettingRow
+				icon={LayoutGrid}
+				label="Style"
+				desc={
+					trayStyle === "attached"
+						? "Part of the notch: one of its widgets, at rest too"
+						: "Its own small notch beside the notch at rest; in the notch's top row when it is open"
+				}
+			>
+				<select
+					className="settings-select"
+					value={trayStyle === "attached" ? "attached" : "separate"}
+					onChange={(e) => setTrayStyle(e.target.value)}
+				>
+					<option value="separate">Separate</option>
+					<option value="attached">Part of the notch</option>
+				</select>
+			</SettingRow>
+			<SettingRow
+				icon={MousePointer2}
+				label="Opens"
+				desc={
+					trayOpensOn === "click"
+						? "Only when you click it"
+						: "When you point at it for a moment (or click it)"
+				}
+			>
+				<select
+					className="settings-select"
+					value={trayOpensOn === "click" ? "click" : "hover"}
+					onChange={(e) => setTrayOpensOn(e.target.value)}
+				>
+					<option value="hover">On hover</option>
+					<option value="click">On click</option>
+				</select>
+			</SettingRow>
+			<SettingRow icon={Hash} label="Show How Many Icons" desc="A small count beside it" divider={false}>
+				<label className="toggle-switch">
+					<input type="checkbox" checked={trayCountShown} onChange={(e) => setTrayCountShown(e.target.checked)} />
+					<span className="slider"></span>
+				</label>
+			</SettingRow>
+		</>
+	);
+	const widgetSettings = (id: string) => {
+		switch (id) {
+			case "weather":
+				return weatherControls;
+			case "tray":
+				return traySettings;
+			case "awake":
+				return (
+					<span className="wl-note">
+						A click turns keep awake on (as you last used it) or off. Point at it for durations, the
+						sleep timer and presets; presets are made and removed right there.
+					</span>
+				);
+			default:
+				return null;
+		}
+	};
+	const clockSettings = (
+		<SettingRow icon={Clock} label="24-Hour Time" desc="14:30 rather than 2:30 PM" divider={false}>
+			<label className="toggle-switch">
+				<input type="checkbox" checked={clock24h} onChange={(e) => setClock24h(e.target.checked)} />
+				<span className="slider"></span>
+			</label>
+		</SettingRow>
 	);
 
 	if (section === "pages") return <NotchPagesSettings />;
@@ -363,76 +512,7 @@ export function NotchTab({
 			<>
 				<div className="setting-group-label">Weather</div>
 				<div className="setting-group">
-					<SettingRow
-						icon={CloudSun}
-						label="Weather Status"
-						desc={cityName || "Pick your city below"}
-						divider={false}
-					>
-						<div className="weather-controls">
-							<div className="unit-toggle-minimal" onClick={toggleTempUnit}>
-								<span className={!tempUnitFahrenheit ? "active" : ""}>C</span>
-								<span className={tempUnitFahrenheit ? "active" : ""}>F</span>
-							</div>
-							<label className="toggle-switch">
-								<input type="checkbox" checked={weatherEnabled} onChange={toggleWeather} />
-								<span className="slider"></span>
-							</label>
-						</div>
-					</SettingRow>
-
-					{weatherEnabled && (
-						<div className="manual-city-input">
-							<div className="city-input-row">
-								<input
-									type="text"
-									placeholder="Search city..."
-									value={cityName}
-									onChange={(e) => setCityName(e.target.value)}
-									onFocus={() => citySearchResults.length > 0 && setShowCityDropdown(true)}
-									onKeyDown={(e) => {
-										if (e.key === "Enter" && citySearchResults.length > 0) {
-											e.preventDefault();
-											selectCity(citySearchResults[0]);
-										}
-										if (e.key === "Escape") {
-											setShowCityDropdown(false);
-										}
-									}}
-									onBlur={() => setTimeout(() => setShowCityDropdown(false), 150)}
-								/>
-								{cityName && (
-									<button
-										className="city-clear-btn"
-										onMouseDown={(e) => {
-											e.preventDefault();
-											handleCityClear();
-										}}
-										title="Clear city"
-									>
-										<X size={10} strokeWidth={2.5} />
-									</button>
-								)}
-							</div>
-							{showCityDropdown && citySearchResults.length > 0 && (
-								<div className="city-dropdown">
-									{citySearchResults.map((city) => (
-										<button
-											key={`${city.name}-${city.latitude}`}
-											className="city-dropdown-item"
-											onMouseDown={(e) => {
-												e.preventDefault();
-												selectCity(city);
-											}}
-										>
-											<span className="city-dropdown-name">{city.name}</span>
-											<span className="city-dropdown-country">{city.country}</span>
-										</button>
-									))}
-								</div>
-							)}
-						</div>
-					)}
+					{weatherControls}
 				</div>
 			</>
 		);
@@ -461,100 +541,12 @@ export function NotchTab({
 							<span className="slider"></span>
 						</label>
 					</SettingRow>
-					<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
-				</div>
-				<div className="setting-group-label">Tray</div>
-				<div className="setting-group">
-					<SettingRow
-						icon={LayoutGrid}
-						label="Tray Widget"
-						desc="A small notch beside the pill that opens the tray for a quick look"
-					>
-						<label className="toggle-switch">
-							<input type="checkbox" checked={trayBubble} onChange={(e) => setTrayBubble(e.target.checked)} />
-							<span className="slider"></span>
-						</label>
-					</SettingRow>
-					{trayBubble && (
-						<SettingRow
-							icon={LayoutGrid}
-							label="Tray Widget Side"
-							desc={
-								trayStyle === "attached"
-									? trayBubbleSide === "right"
-										? "On the notch's right end"
-										: "On the notch's left end"
-									: trayBubbleSide === "right"
-										? "Right of the pill, past the music and Bluetooth bubbles"
-										: "Left of the pill, past the shelf's bubble"
-							}
-						>
-							<select
-								className="settings-select"
-								value={trayBubbleSide === "right" ? "right" : "left"}
-								onChange={(e) => setTrayBubbleSide(e.target.value)}
-							>
-								<option value="left">Left</option>
-								<option value="right">Right</option>
-							</select>
-						</SettingRow>
-					)}
-					{trayBubble && (
-						<SettingRow
-							icon={LayoutGrid}
-							label="Tray Widget Style"
-							desc={
-								trayStyle === "attached"
-									? "Part of the notch: one notch with the tray at its end"
-									: "A small notch of its own beside the notch"
-							}
-						>
-							<select
-								className="settings-select"
-								value={trayStyle === "attached" ? "attached" : "separate"}
-								onChange={(e) => setTrayStyle(e.target.value)}
-							>
-								<option value="separate">Separate</option>
-								<option value="attached">Part of the notch</option>
-							</select>
-						</SettingRow>
-					)}
-					{trayBubble && (
-						<>
-							<SettingRow
-								icon={LayoutGrid}
-								label="Tray Opens"
-								desc={
-									trayOpensOn === "click"
-										? "Only when you click the tray widget"
-										: "When you point at the tray widget for a moment (or click it)"
-								}
-							>
-								<select
-									className="settings-select"
-									value={trayOpensOn === "click" ? "click" : "hover"}
-									onChange={(e) => setTrayOpensOn(e.target.value)}
-								>
-									<option value="hover">On hover</option>
-									<option value="click">On click</option>
-								</select>
-							</SettingRow>
-							<SettingRow
-								icon={Hash}
-								label="Show How Many Tray Icons"
-								desc="A small count on the tray widget"
-							>
-								<label className="toggle-switch">
-									<input
-										type="checkbox"
-										checked={trayCountShown}
-										onChange={(e) => setTrayCountShown(e.target.checked)}
-									/>
-									<span className="slider"></span>
-								</label>
-							</SettingRow>
-						</>
-					)}
+					<StatusWidgetConfig
+						value={statusWidgets}
+						onChange={handleWidgetsChange}
+						renderSettings={widgetSettings}
+						clockSettings={clockSettings}
+					/>
 				</div>
 			</>
 		);

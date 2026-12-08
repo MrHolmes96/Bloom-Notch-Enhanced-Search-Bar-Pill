@@ -358,10 +358,11 @@ fn candidates_summary(lines: &[SummaryLine]) -> String {
     );
     for line in lines {
         text.push_str(&format!(
-            "{} | {} | tooltip \"{}\" | named \"{}\" | GUID {} | window {:#x} id {} | {} | {}\n",
+            // The tooltip's length only: it can say what plays, who wrote, ...
+            "{} | {} | tooltip of {} characters | named \"{}\" | GUID {} | window {:#x} id {} | {} | {}\n",
             line.source,
             line.path,
-            line.tooltip,
+            line.tooltip.chars().count(),
             line.name,
             if line.guid.is_empty() {
                 "-"

@@ -122,13 +122,18 @@ fn log(line: &str) {
     }
 }
 
-/// "lm studio.exe “LM Studio”" for the log.
+/// "lm studio.exe (window 3fa2)" for the log: the window's name only as a
+/// short tag that tells its windows apart, never the name itself (it can be
+/// a file's or a page's).
 fn who(app: &str, name: &str) -> String {
     let file = app.rsplit('\\').next().unwrap_or(app);
     if name.is_empty() {
         format!("{file} (its windows with changing titles)")
     } else {
-        format!("{file} “{name}”")
+        let tag = name.bytes().fold(0x811c_9dc5u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        format!("{file} (window {:04x})", tag & 0xffff)
     }
 }
 

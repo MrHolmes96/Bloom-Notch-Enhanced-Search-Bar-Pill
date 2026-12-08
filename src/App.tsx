@@ -27,7 +27,12 @@ import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { knownWidgets, type WidgetConfig } from "./components/StatusWidgetConfig";
+import {
+	knownWidgets,
+	migrateTrayWidget,
+	TRAY_WIDGET_MIGRATED,
+	type WidgetConfig
+} from "./components/StatusWidgetConfig";
 import { EdgeSurface } from "./components/EdgeSurface";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
@@ -1301,13 +1306,29 @@ function App() {
 				setScale(readScale("notch", getVal));
 
 				const widgetsVal = getVal("bloom-status-widgets");
+				let loadedWidgets: WidgetConfig | null = null;
 				if (widgetsVal) {
 					try {
 						const parsed = JSON.parse(widgetsVal);
 						if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-							setStatusWidgets(knownWidgets(parsed));
+							loadedWidgets = knownWidgets(parsed);
 						}
 					} catch {}
+				}
+				// The tray's own old settings become its place in the list, once.
+				const migratedWidgets = migrateTrayWidget(
+					loadedWidgets ?? { left: ["weather"], right: ["battery"] },
+					(key) => getVal(key)
+				);
+				if (migratedWidgets) {
+					setStatusWidgets(migratedWidgets);
+					const value = JSON.stringify(migratedWidgets);
+					localStorage.setItem("bloom-status-widgets", value);
+					localStorage.setItem(TRAY_WIDGET_MIGRATED, "true");
+					invoke("save_setting", { key: "bloom-status-widgets", value }).catch(() => {});
+					invoke("save_setting", { key: TRAY_WIDGET_MIGRATED, value: "true" }).catch(() => {});
+				} else if (loadedWidgets) {
+					setStatusWidgets(loadedWidgets);
 				}
 			})
 			.catch(console.error);
@@ -2410,11 +2431,12 @@ function App() {
 	const showShelfBubble =
 		shelfItems.length > 0 && !isOpen && isVisible && !isHidden;
 	// The tray as a bubble beside the pill, as the shelf's (on by default).
-	const [trayBubbleEnabled] = useStoredFlag("bloom-notch-tray-bubble", true);
+	// The tray is a status widget (Settings > Notch > Status Widgets): placed
+	// in the left or right group, it sits on that side.
+	const trayBubbleEnabled = statusWidgets.left.includes("tray") || statusWidgets.right.includes("tray");
 	// Which side of the pill: left past the shelf's bubble, right past the
 	// music and Bluetooth bubbles.
-	const [trayBubbleSideSetting] = useStoredString("bloom-notch-tray-bubble-side", "left");
-	const trayBubbleRight = trayBubbleSideSetting === "right";
+	const trayBubbleRight = statusWidgets.right.includes("tray");
 	const showTrayBubble = trayBubbleEnabled && !isOpen && isVisible && !isHidden;
 	// Its style: a small notch of its own beside the pill ("separate"), or part
 	// of the notch ("attached"): the pill's own surface reaches over it, so the
@@ -3199,6 +3221,8 @@ function App() {
 
 	const renderStatusWidget = (id: string) => {
 		switch (id) {
+			case "tray":
+				return renderRowTray();
 			case "weather":
 				if (!settingsWeatherEnabled || temperature === null) return null;
 				return (
@@ -3314,14 +3338,6 @@ function App() {
 		!isOpen && isHovered && bloomMode === "status" && settingsMusicModeEnabled &&
 		mediaInfo.has_media && (!musicActivityVisible || !settingsMusicCompactNotch);
 	const showCompactMusicIcons = (isMusicMode && !musicBelowWidgets) || showMusicOnStatusHover;
-	// The widgets that show something: the weather only once there is a
-	// reading (a city is picked), so it never leaves an empty space.
-	const widgetShows = (id: string) =>
-		id !== "weather" || (settingsWeatherEnabled && temperature !== null);
-	const shownWidgets = {
-		left: statusWidgets.left.filter(widgetShows),
-		right: statusWidgets.right.filter(widgetShows)
-	};
 	// Status widgets: on hover, or always when "Only Show Widgets on Hover" is
 	// off. A battery or update pulse still takes the collapsed notch while it runs.
 	const showStatusWidgets =
@@ -3341,11 +3357,21 @@ function App() {
 		!((showPowerPulse || showLowBatteryPulse || showUpdatePulse) && !isHovered) &&
 		!showCompactMusicIcons &&
 		showStatusWidgets;
+	// The widgets that show something: the weather only once there is a
+	// reading (a city is picked), so it never leaves an empty space; the tray
+	// in the open notch's row always (on every page), and at rest in the row
+	// when it is part of the notch (as its own bubble, beside the pill instead).
+	const widgetShows = (id: string) =>
+		id === "tray"
+			? isOpen || trayInRow
+			: id !== "weather" || (settingsWeatherEnabled && temperature !== null);
+	const shownWidgets = {
+		left: statusWidgets.left.filter(widgetShows),
+		right: statusWidgets.right.filter(widgetShows)
+	};
 	const trayReach = trayAttached && showTrayBubble && !trayInRow ? trayBubbleWidth : 0;
 	const trayAttachedLeft = trayReach;
 	const trayAttachedRight = trayReach;
-	const rowTrayLeft = trayInRow && !trayBubbleRight;
-	const rowTrayRight = trayInRow && trayBubbleRight;
 
 	// The dock's widgets hide what the notch already shows (their "smart" rule
 	// for the desktop): whether the notch is on screen, and what it shows at
@@ -3388,7 +3414,7 @@ function App() {
 			return 170 + (settingsVisualizerEnabled ? 30 : 0);
 		}
 		if (bloomMode === "status" && showStatusWidgets) {
-			const totalWidgets = shownWidgets.left.length + shownWidgets.right.length + (trayInRow ? 1 : 0);
+			const totalWidgets = shownWidgets.left.length + shownWidgets.right.length;
 			return Math.min(200 + totalWidgets * 50, 380) - clock24hTrim;
 		}
 		if (isMusicMode && isOpen) return mediaLayout === "compact" ? 300 : 340;
@@ -4154,7 +4180,7 @@ function App() {
 																	</AnimatePresence>
 																) : !showCompactMusicIcons &&
 																  showStatusWidgets &&
-																  (shownWidgets.left.length > 0 || rowTrayLeft) ? (
+																  shownWidgets.left.length > 0 ? (
 																	<motion.div
 																		key="left-widgets"
 																		className="passive-features-group"
@@ -4168,7 +4194,6 @@ function App() {
 																			ref={sideRowRefs.left}
 																			style={matchedSideWidth ? { width: matchedSideWidth } : undefined}
 																		>
-																			{rowTrayLeft && renderRowTray()}
 																			{shownWidgets.left.map(renderStatusWidget)}
 																		</div>
 																	</motion.div>
@@ -4326,7 +4351,7 @@ function App() {
 																	</AnimatePresence>
 																) : !showCompactMusicIcons &&
 																  showStatusWidgets &&
-																  (shownWidgets.right.length > 0 || rowTrayRight) ? (
+																  shownWidgets.right.length > 0 ? (
 																	<motion.div
 																		key="right-widgets"
 																		className="passive-features-group"
@@ -4341,7 +4366,6 @@ function App() {
 																			style={matchedSideWidth ? { width: matchedSideWidth } : undefined}
 																		>
 																			{shownWidgets.right.map(renderStatusWidget)}
-																			{rowTrayRight && renderRowTray()}
 																		</div>
 																	</motion.div>
 																) : null}

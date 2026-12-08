@@ -944,6 +944,53 @@ fn is_console_program(path: &str) -> bool {
     kind & 0xFFFF == 0x4550 && kind >> 16 == 0
 }
 
+/// A DWORD from the current user's registry, if it is there.
+fn user_dword(key: &str, value: &str) -> Option<u32> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let key: Vec<u16> = key.encode_utf16().chain(std::iter::once(0)).collect();
+    let value: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut data = 0u32;
+    let mut size = 4u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows::core::PCWSTR(key.as_ptr()),
+            windows::core::PCWSTR(value.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut data as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+        .is_ok()
+        .then_some(data)
+    }
+}
+
+/// Windows' own privacy choices Bloom follows (Settings > Privacy & security):
+/// whether this device keeps search history (Search permissions > History),
+/// tracks app launches to improve Start and search results, and keeps recently
+/// opened items (General). Each is on unless turned off there.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsPrivacy {
+    pub search_history: bool,
+    pub track_apps: bool,
+    pub track_docs: bool,
+}
+
+#[tauri::command]
+pub fn windows_privacy() -> WindowsPrivacy {
+    const ADVANCED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    WindowsPrivacy {
+        search_history: user_dword(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+            "IsDeviceSearchHistoryEnabled",
+        ) != Some(0),
+        track_apps: user_dword(ADVANCED, "Start_TrackProgs") != Some(0),
+        track_docs: user_dword(ADVANCED, "Start_TrackDocs") != Some(0),
+    }
+}
+
 /// Windows Terminal, when it is the default terminal (Settings > System >
 /// For developers > Terminal, or "Let Windows decide" with it installed):
 /// where Windows opens console programs.

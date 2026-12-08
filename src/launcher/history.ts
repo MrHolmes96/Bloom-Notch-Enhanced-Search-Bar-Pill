@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { Icon, Replay, Result } from "./types";
 
 /**
@@ -38,6 +39,23 @@ function write(key: string, value: unknown) {
 	}
 }
 
+/**
+ * Windows' own privacy choices (Settings > Privacy & security), followed
+ * here: with this device's search history off, the search bar keeps no
+ * history of what was typed or opened (and shows none kept before); with app
+ * launch tracking off, it doesn't learn which results are picked most, nor
+ * keep shell commands. Read again each time the search bar opens.
+ */
+let privacy = { searchHistory: true, trackApps: true };
+export function refreshPrivacy() {
+	invoke<{ searchHistory: boolean; trackApps: boolean }>("windows_privacy")
+		.then((p) => {
+			privacy = { searchHistory: p.searchHistory !== false, trackApps: p.trackApps !== false };
+		})
+		.catch(() => {});
+}
+refreshPrivacy();
+
 let usageCache: Record<string, number> | null = null;
 
 // The settings window can clear the ranking; drop the copy kept here.
@@ -52,14 +70,18 @@ function usage(): Record<string, number> {
 
 /** Score boost for a result picked before: up to 300 after 20 picks. */
 export function boost(key: string): number {
+	if (!privacy.trackApps) return 0;
 	return Math.min(usage()[key] ?? 0, 20) * 15;
 }
 
 export function recordUse(result: Result, query: string) {
 	if (result.noHistory) return;
-	const counts = usage();
-	counts[result.key] = (counts[result.key] ?? 0) + 1;
-	write(USAGE_KEY, counts);
+	if (privacy.trackApps) {
+		const counts = usage();
+		counts[result.key] = (counts[result.key] ?? 0) + 1;
+		write(USAGE_KEY, counts);
+	}
+	if (!privacy.searchHistory) return;
 
 	if (result.replay) {
 		const entries = read<HistoryEntry[]>(HISTORY_KEY, []).filter((e) => e.key !== result.key);
@@ -83,6 +105,7 @@ export function recordUse(result: Result, query: string) {
 }
 
 export function recentHistory(limit = MAX_HISTORY): HistoryEntry[] {
+	if (!privacy.searchHistory) return [];
 	return read<HistoryEntry[]>(HISTORY_KEY, []).slice(0, limit);
 }
 
@@ -99,11 +122,13 @@ export function clearHistory() {
 }
 
 export function queryHistory(): string[] {
+	if (!privacy.searchHistory) return [];
 	return read<string[]>(QUERIES_KEY, []);
 }
 
 /** Shell commands, most used first. */
 export function shellHistory(): { command: string; count: number }[] {
+	if (!privacy.trackApps) return [];
 	const map = read<Record<string, number>>(SHELL_KEY, {});
 	return Object.entries(map)
 		.map(([command, count]) => ({ command, count }))
@@ -111,6 +136,7 @@ export function shellHistory(): { command: string; count: number }[] {
 }
 
 export function recordShell(command: string) {
+	if (!privacy.trackApps) return;
 	const map = read<Record<string, number>>(SHELL_KEY, {});
 	map[command] = (map[command] ?? 0) + 1;
 	write(SHELL_KEY, map);

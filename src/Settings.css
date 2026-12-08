@@ -1676,3 +1676,226 @@ input:checked + .slider:before {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
+/* Status widgets as a list (Settings > Notch > Status Widgets): the ones in
+   the notch by side, each opening its own settings under it, then the rest. */
+.wl {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px 10px 10px;
+}
+
+.wl-heading {
+	margin: 10px 4px 2px;
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.4));
+}
+
+.wl-side {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.wl-side-label {
+	display: flex;
+	justify-content: space-between;
+	margin: 4px 6px 0;
+	font-size: 11px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+}
+
+.wl-count {
+	font-variant-numeric: tabular-nums;
+}
+
+.wl-empty {
+	margin: 0 6px 4px;
+	font-size: 11px;
+	font-style: italic;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.3));
+}
+
+.wl-item {
+	border-radius: 9px;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.05);
+	overflow: hidden;
+}
+
+.wl-item.is-open {
+	background: rgba(255, 255, 255, 0.06);
+}
+
+.wl-item--pool {
+	background: transparent;
+	border-style: dashed;
+}
+
+.wl-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 6px 4px 4px;
+	min-height: 40px;
+}
+
+.wl-expand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	padding: 4px;
+	border: none;
+	border-radius: 7px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.wl-expand:hover {
+	background: rgba(255, 255, 255, 0.05);
+}
+
+.wl-expand--static {
+	cursor: default;
+}
+
+.wl-expand--static:hover {
+	background: none;
+}
+
+.wl-chevron {
+	flex: none;
+	opacity: 0.55;
+	transition: transform 0.18s ease;
+}
+
+.wl-item.is-open .wl-chevron {
+	transform: rotate(90deg);
+	opacity: 0.9;
+}
+
+.wl-icon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.06);
+}
+
+.wl-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.wl-name {
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.wl-about {
+	overflow: hidden;
+	font-size: 11px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+}
+
+.wl-actions {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	flex: none;
+}
+
+.wl-btn {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: none;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.06);
+	color: inherit;
+	cursor: pointer;
+}
+
+.wl-btn:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.14);
+}
+
+.wl-btn:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+
+.wl-btn--x:hover:not(:disabled) {
+	background: rgba(239, 68, 68, 0.35);
+}
+
+.wl-add {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 24px;
+	padding: 0 9px;
+	border: none;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.07);
+	color: inherit;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.wl-add:hover:not(:disabled) {
+	background: #3b82f6;
+	color: #fff;
+}
+
+.wl-add:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+
+/* A widget's own settings, under it. */
+.wl-settings {
+	padding: 2px 8px 8px 36px;
+	border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.wl-settings .setting-row:last-child {
+	border-bottom: none;
+}
+
+.wl-none,
+.wl-note {
+	display: block;
+	padding: 8px 0 2px;
+	font-size: 11.5px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.5));
+}
+
+.light-mode .wl-item,
+.light-mode .wl-btn,
+.light-mode .wl-add,
+.light-mode .wl-icon {
+	background: rgba(0, 0, 0, 0.04);
+}
+
+.light-mode .wl-item.is-open {
+	background: rgba(0, 0, 0, 0.06);
+}

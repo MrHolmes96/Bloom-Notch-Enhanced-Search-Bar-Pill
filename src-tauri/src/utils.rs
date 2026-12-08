@@ -643,6 +643,44 @@ pub(crate) fn data_file(name: &str) -> Option<PathBuf> {
     Some(dir.join(name))
 }
 
+/// Text for the diagnostics export with nothing that says who you are: your
+/// user folder (in any letter case, with either slash) becomes `%USERPROFILE%`
+/// and your user name elsewhere `<you>`.
+pub fn private_text(text: &str) -> String {
+    let mut out = text.to_string();
+    if let Some(home) = std::env::var_os("USERPROFILE").map(|h| h.to_string_lossy().to_string()) {
+        for form in [home.clone(), home.replace('\\', "/")] {
+            if form.len() > 3 {
+                out = replace_ignoring_case(&out, &form, "%USERPROFILE%");
+            }
+        }
+    }
+    if let Some(user) = std::env::var_os("USERNAME").map(|u| u.to_string_lossy().to_string()) {
+        if user.chars().count() >= 3 {
+            out = replace_ignoring_case(&out, &user, "<you>");
+        }
+    }
+    out
+}
+
+fn replace_ignoring_case(text: &str, find: &str, with: &str) -> String {
+    let lower = text.to_lowercase();
+    let needle = find.to_lowercase();
+    // Lower-casing can change lengths outside ASCII; then match as written.
+    if lower.len() != text.len() || needle.is_empty() {
+        return text.replace(find, with);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(found) = lower[at..].find(&needle) {
+        out.push_str(&text[at..at + found]);
+        out.push_str(with);
+        at += found + needle.len();
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 /// One line in crash.log (Bloom's data folder): what went wrong, and when.
 pub fn note_crash(line: &str) {
     use std::io::Write;
