@@ -4109,20 +4109,49 @@ fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32)
                 // passed through when launching. The resolved target is stored as the
                 // executable name so pinned entries still match running windows.
                 let path_str = path.to_string_lossy().to_string();
-                let executable =
-                    crate::utils::resolve_shortcut(&path_str).and_then(|(target, _args)| {
-                        let file = std::path::Path::new(&target)
-                            .file_name()
-                            .and_then(|n| n.to_str())?
-                            .to_string();
-                        // UWP shortcuts launch explorer.exe with a shell:AppsFolder argument;
-                        // storing that would wrongly match File Explorer windows.
-                        if file.eq_ignore_ascii_case("explorer.exe") {
-                            None
-                        } else {
-                            Some(file)
+                let resolved = crate::utils::resolve_shortcut(&path_str);
+                let has_args = resolved
+                    .as_ref()
+                    .is_some_and(|(_, args)| !args.trim().is_empty());
+                let executable = resolved.and_then(|(target, _args)| {
+                    let file = std::path::Path::new(&target)
+                        .file_name()
+                        .and_then(|n| n.to_str())?
+                        .to_string();
+                    // UWP shortcuts launch explorer.exe with a shell:AppsFolder argument;
+                    // storing that would wrongly match File Explorer windows.
+                    if file.eq_ignore_ascii_case("explorer.exe") {
+                        None
+                    } else {
+                        Some(file)
+                    }
+                });
+
+                // The Start menu lists an app whose shortcut carries an app id
+                // of its own (many Electron apps: Msty Studio) under that id,
+                // with no program file, so its running windows couldn't be
+                // matched to its name and showed the program's own ("MstyStudio").
+                // The shortcut of the same name gives the program file. Not for
+                // a shortcut with arguments (a web app in a browser) or one that
+                // starts a browser, which many entries share.
+                if let Some(exe) = executable.as_deref().filter(|exe| {
+                    let lower = exe.to_ascii_lowercase();
+                    !has_args
+                        && !matches!(
+                            lower.as_str(),
+                            "msedge.exe" | "chrome.exe" | "brave.exe" | "firefox.exe"
+                        )
+                }) {
+                    for app in apps.iter_mut() {
+                        if app.executable.is_none()
+                            && app.name.eq_ignore_ascii_case(&name)
+                            && !app.path.contains('\\')
+                            && !app.path.contains('!')
+                        {
+                            app.executable = Some(exe.to_string());
                         }
-                    });
+                    }
+                }
 
                 if !apps.iter().any(|a| a.name == name || a.path == path_str) {
                     apps.push(AppInfo {
