@@ -4694,12 +4694,15 @@ pub unsafe fn note_left_out(hwnd: HWND, why: &str) {
         .and_then(|path| path.rsplit('\\').next().map(str::to_string))
         .unwrap_or_default();
     let minimized = windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool();
+    let mut class = [0u16; 64];
+    let class_length =
+        windows::Win32::UI::WindowsAndMessaging::GetClassNameW(hwnd, &mut class) as usize;
+    let class = String::from_utf16_lossy(&class[..class_length.min(class.len())]);
     // The program and its window's kind, never the title (diagnostics).
     crate::perf_log::note_to(
         "dock-windows.log",
         &format!(
-            "left out of the dock: {program} ({}){}: {why}",
-            class_of(hwnd),
+            "left out of the dock: {program} ({class}){}: {why}",
             if minimized { " (minimized)" } else { "" }
         ),
     );
