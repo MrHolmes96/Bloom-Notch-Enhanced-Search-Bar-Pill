@@ -28,6 +28,8 @@ interface AppearanceTabProps {
 
 const MIN_SCALE = 0.8;
 const MAX_SCALE = 1.3;
+/** One click of − or +: 2 %, fine enough to make the notch or dock fit. */
+const SCALE_STEP = 0.02;
 
 /** The − 100 % + control for one size. */
 function ScaleControl({
@@ -42,19 +44,19 @@ function ScaleControl({
 	return (
 		<div className="scale-button-container">
 			<button
-				onClick={() => onChange(Math.max(MIN_SCALE, parseFloat((value - 0.1).toFixed(1))))}
+				onClick={() => onChange(Math.max(MIN_SCALE, parseFloat((value - SCALE_STEP).toFixed(2))))}
 				disabled={value <= MIN_SCALE}
 				className="scale-adjust-btn"
-				title={`Make the ${what} smaller`}
+				title={`Make the ${what} 2 % smaller`}
 			>
 				—
 			</button>
 			<span className="scale-display-value">{Math.round(value * 100)}%</span>
 			<button
-				onClick={() => onChange(Math.min(MAX_SCALE, parseFloat((value + 0.1).toFixed(1))))}
+				onClick={() => onChange(Math.min(MAX_SCALE, parseFloat((value + SCALE_STEP).toFixed(2))))}
 				disabled={value >= MAX_SCALE}
 				className="scale-adjust-btn"
-				title={`Make the ${what} larger`}
+				title={`Make the ${what} 2 % larger`}
 			>
 				+
 			</button>

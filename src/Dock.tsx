@@ -296,6 +296,11 @@ const Dock = memo(function Dock() {
 	const [iconSizes, setIconSizes] = useState<Record<string, number>>(() =>
 		readIconSizes(localStorage.getItem("bloom-dock-icon-sizes"))
 	);
+	// Icon Size shows in the right-click menu only when turned on (Settings >
+	// Dock > Icon Size in the Right-Click Menu); sizes already set stay.
+	const [iconSizeMenu, setIconSizeMenu] = useState(
+		() => localStorage.getItem("bloom-dock-icon-size-menu") === "true"
+	);
 	const iconSizeKey = (app: AppInfo) =>
 		(isBrowserHost(app.path) ? `${app.path}:${app.name}` : app.path).toLowerCase();
 	const iconSizeStyle = (app: AppInfo): React.CSSProperties | undefined => {
@@ -620,6 +625,7 @@ const Dock = memo(function Dock() {
 		"bloom-dock-bin-icons": () => refreshRecycleBin(),
 		"bloom-dock-bin-position": (v: unknown) => setBinPosition(String(v) === "start" ? "start" : "end"),
 		"bloom-dock-bin-only-empty-full": () => refreshRecycleBin(),
+		"bloom-dock-icon-size-menu": (v: unknown) => setIconSizeMenu(v === true || v === "true"),
 		"bloom-dock-icon-sizes": (v: unknown) => setIconSizes(readIconSizes(typeof v === "string" ? v : JSON.stringify(v)))
 	});
 
@@ -2170,7 +2176,8 @@ const Dock = memo(function Dock() {
 							<div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
 								{contextMenu.app.is_pinned ? "Unpin from Dock" : "Pin to Dock"}
 							</div>
-							{contextMenu.app.path !== "start" &&
+							{iconSizeMenu &&
+								contextMenu.app.path !== "start" &&
 								(() => {
 									const app = contextMenu.app!;
 									const step = iconSizes[iconSizeKey(app)] ?? 0;

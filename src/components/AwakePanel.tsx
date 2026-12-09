@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Coffee, Moon, Pencil, Plus, X } from "lucide-react";
+import { Check, Minus, Pencil, Plus, Power, Timer, X } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
 	ACTIONS,
 	KEEP_DURATIONS,
@@ -14,11 +15,56 @@ import {
 import "./AwakePanel.css";
 
 /**
- * Keep awake and the sleep timer, as the notch's Awake page and the dock's
- * Awake widget show them: keep awake (until turned off or for a while, the
- * screen too or not), the sleep timer (sleep, shut down, lock or screen off
- * after a while) and the presets, Bloom's own and named ones made here.
+ * The Power Timer, as the notch's page and the dock's widget show it: keep
+ * the PC awake (until turned off or for a while, the screen too or not), the
+ * timer (sleep, shut down, restart, lock or screen off after a while) and
+ * the presets, Bloom's own and named ones made here. A custom time is set
+ * with − and + (no typing, which the dock's pop-up can't take).
  */
+
+/** The next step up or down from `minutes`: 5 min under an hour, 15 under
+ * three, 30 under twelve, then an hour. */
+function stepMinutes(minutes: number, dir: 1 | -1) {
+	const step = (m: number) => (m < 60 ? 5 : m < 180 ? 15 : m < 720 ? 30 : 60);
+	const next = dir > 0 ? minutes + step(minutes) : minutes - step(minutes - 1);
+	return Math.min(7 * 24 * 60, Math.max(5, next));
+}
+
+function Stepper({
+	minutes,
+	onChange,
+	onStart,
+	label
+}: {
+	minutes: number;
+	onChange: (minutes: number) => void;
+	onStart: () => void;
+	label: string;
+}) {
+	return (
+		<div className="awake-stepper">
+			<span className="awake-stepper-label">{label}</span>
+			<button type="button" className="awake-icon" aria-label="Less time" onClick={() => onChange(stepMinutes(minutes, -1))}>
+				<Minus size={13} strokeWidth={2.6} />
+			</button>
+			<span className="awake-stepper-value">{durationLabel(minutes)}</span>
+			<button type="button" className="awake-icon" aria-label="More time" onClick={() => onChange(stepMinutes(minutes, 1))}>
+				<Plus size={13} strokeWidth={2.6} />
+			</button>
+			<button type="button" className="awake-save" onClick={onStart}>
+				Start
+			</button>
+		</div>
+	);
+}
+
+function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
+	return (
+		<button type="button" className={`awake-switch${on ? " is-on" : ""}`} aria-label={label} aria-pressed={on} onClick={onToggle}>
+			<span />
+		</button>
+	);
+}
 export function AwakePanel({
 	awake,
 	onHeightChange,
@@ -35,7 +81,7 @@ export function AwakePanel({
 	const [display, setDisplay] = useState(() => state.keep?.display ?? true);
 	const [action, setAction] = useState<TimerAction>(() => state.timer?.action ?? "sleep");
 	const [custom, setCustom] = useState<null | "keep" | "timer">(null);
-	const [customMinutes, setCustomMinutes] = useState("");
+	const [customMinutes, setCustomMinutes] = useState(90);
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState<AwakePreset | null>(null);
 	const root = useRef<HTMLDivElement>(null);
@@ -55,9 +101,10 @@ export function AwakePanel({
 		observer.observe(el);
 		return () => observer.disconnect();
 	}, [onHeightChange]);
+	// Only naming a preset types; the window takes the keyboard for it.
 	useEffect(() => {
-		onTyping?.(custom !== null || draft !== null);
-	}, [custom, draft]);
+		onTyping?.(draft !== null);
+	}, [draft]);
 	useEffect(() => () => onTyping?.(false), []);
 
 	const keep = state.keep;
@@ -70,12 +117,9 @@ export function AwakePanel({
 	const verb = ACTIONS.find((a) => a.id === (timer?.action ?? action))?.verb ?? "Sleeps";
 
 	const submitCustom = () => {
-		const minutes = Math.round(Number(customMinutes.replace(",", ".")));
-		if (!Number.isFinite(minutes) || minutes <= 0) return;
-		if (custom === "keep") awake.keep(minutes, display);
-		if (custom === "timer") awake.timer(minutes, action);
+		if (custom === "keep") awake.keep(customMinutes, display);
+		if (custom === "timer") awake.timer(customMinutes, action);
 		setCustom(null);
-		setCustomMinutes("");
 	};
 
 	const savePreset = () => {
@@ -91,9 +135,10 @@ export function AwakePanel({
 
 	return (
 		<div className="awake-panel" ref={root} onClick={(e) => e.stopPropagation()}>
+			<div className="awake-scroll">
 			{/* Keep awake */}
 			<div className="awake-head">
-				<Coffee size={14} strokeWidth={2.2} className={keep ? "awake-on" : undefined} />
+				<Power size={14} strokeWidth={2.4} className={keep ? "awake-on" : undefined} />
 				<span className="awake-title">Keep awake</span>
 				<span className="awake-status">
 					{keep
@@ -102,14 +147,11 @@ export function AwakePanel({
 							: `On, ${timeLeft(keep.until - now)} left`
 						: "Off"}
 				</span>
-				<button
-					type="button"
-					className={`awake-switch${keep ? " is-on" : ""}`}
-					aria-label={keep ? "Turn keep awake off" : "Keep awake"}
-					onClick={() => (keep ? awake.stop() : awake.keep(null, display))}
-				>
-					<span />
-				</button>
+				<Switch
+					on={!!keep}
+					label={keep ? "Turn keep awake off" : "Keep awake"}
+					onToggle={() => (keep ? awake.stop() : awake.keep(null, display))}
+				/>
 			</div>
 			<div className="awake-chips">
 				{KEEP_DURATIONS.map((minutes) => (
@@ -131,12 +173,16 @@ export function AwakePanel({
 					Custom
 				</button>
 			</div>
-			<label className="awake-check">
-				<input
-					type="checkbox"
-					checked={display}
-					onChange={(e) => {
-						const on = e.target.checked;
+			{custom === "keep" && (
+				<Stepper minutes={customMinutes} onChange={setCustomMinutes} onStart={submitCustom} label="Keep awake for" />
+			)}
+			<div className="awake-row">
+				<span>Keep the screen on too</span>
+				<Switch
+					on={display}
+					label="Keep the screen on too"
+					onToggle={() => {
+						const on = !display;
 						setDisplay(on);
 						// Keeping awake already: the same time left, the screen as now set.
 						if (keep) {
@@ -145,13 +191,12 @@ export function AwakePanel({
 						}
 					}}
 				/>
-				Keep the screen on too
-			</label>
+			</div>
 
 			{/* The sleep timer */}
 			<div className="awake-head awake-head--timer">
-				<Moon size={14} strokeWidth={2.2} className={timer ? "awake-on" : undefined} />
-				<span className="awake-title">Sleep timer</span>
+				<Timer size={14} strokeWidth={2.4} className={timer || countdown ? "awake-on" : undefined} />
+				<span className="awake-title">Timer</span>
 				<span className={`awake-status${countdown ? " awake-status--warn" : ""}`}>
 					{countdown
 						? `${countdownVerb} in ${timeLeft(countdown.at - now)}`
@@ -200,28 +245,13 @@ export function AwakePanel({
 					Custom
 				</button>
 			</div>
-			{custom && (
-				<form
-					className="awake-custom"
-					onSubmit={(e) => {
-						e.preventDefault();
-						submitCustom();
-					}}
-				>
-					<span>{custom === "keep" ? "Keep awake for" : `${ACTIONS.find((a) => a.id === action)?.label} in`}</span>
-					<input
-						autoFocus
-						inputMode="numeric"
-						value={customMinutes}
-						placeholder="90"
-						onChange={(e) => setCustomMinutes(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
-						onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setCustom(null))}
-					/>
-					<span>min</span>
-					<button type="submit" className="awake-icon" aria-label="Start">
-						<Check size={13} strokeWidth={2.6} />
-					</button>
-				</form>
+			{custom === "timer" && (
+				<Stepper
+					minutes={customMinutes}
+					onChange={setCustomMinutes}
+					onStart={submitCustom}
+					label={`${ACTIONS.find((x) => x.id === action)?.label} in`}
+				/>
 			)}
 
 			{/* Presets */}
@@ -262,7 +292,7 @@ export function AwakePanel({
 							}
 							onClick={() => (editing ? setDraft(p) : awake.apply(p))}
 						>
-							{p.kind === "keep" ? <Coffee size={11} strokeWidth={2.4} /> : <Moon size={11} strokeWidth={2.4} />}
+							{p.kind === "keep" ? <Power size={11} strokeWidth={2.4} /> : <Timer size={11} strokeWidth={2.4} />}
 							<span>{p.name}</span>
 							<em>{durationLabel(p.minutes)}</em>
 						</button>
@@ -290,6 +320,7 @@ export function AwakePanel({
 				>
 					<input
 						autoFocus
+						onFocus={() => void getCurrentWindow().setFocus().catch(() => {})}
 						className="awake-draft-name"
 						placeholder="Name, e.g. Gaming session"
 						value={draft.name}
@@ -310,7 +341,7 @@ export function AwakePanel({
 							className={`awake-seg${draft.kind === "timer" ? " is-on" : ""}`}
 							onClick={() => setDraft({ ...draft, kind: "timer", minutes: draft.minutes ?? 30 })}
 						>
-							Sleep timer
+							Timer
 						</button>
 					</div>
 					{draft.kind === "timer" ? (
@@ -327,27 +358,43 @@ export function AwakePanel({
 							))}
 						</div>
 					) : (
-						<label className="awake-check">
-							<input
-								type="checkbox"
-								checked={draft.display ?? true}
-								onChange={(e) => setDraft({ ...draft, display: e.target.checked })}
+						<div className="awake-row">
+							<span>Keep the screen on too</span>
+							<Switch
+								on={draft.display ?? true}
+								label="Keep the screen on too"
+								onToggle={() => setDraft({ ...draft, display: !(draft.display ?? true) })}
 							/>
-							Keep the screen on too
-						</label>
+						</div>
 					)}
-					<div className="awake-custom">
-						<span>{draft.kind === "keep" ? "For" : "In"}</span>
-						<input
-							inputMode="numeric"
-							value={draft.minutes === null ? "" : String(draft.minutes)}
-							placeholder={draft.kind === "keep" ? "∞" : "30"}
-							onChange={(e) => {
-								const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 5);
-								setDraft({ ...draft, minutes: digits ? Number(digits) : draft.kind === "keep" ? null : 0 });
-							}}
-						/>
-						<span>min{draft.kind === "keep" ? " (empty: until turned off)" : ""}</span>
+					<div className="awake-stepper">
+						<span className="awake-stepper-label">{draft.kind === "keep" ? "For" : "In"}</span>
+						{draft.kind === "keep" && (
+							<button
+								type="button"
+								className={`awake-chip${draft.minutes === null ? " is-on" : ""}`}
+								onClick={() => setDraft({ ...draft, minutes: draft.minutes === null ? 60 : null })}
+							>
+								∞
+							</button>
+						)}
+						<button
+							type="button"
+							className="awake-icon"
+							aria-label="Less time"
+							onClick={() => setDraft({ ...draft, minutes: stepMinutes(draft.minutes ?? 60, -1) })}
+						>
+							<Minus size={13} strokeWidth={2.6} />
+						</button>
+						<span className="awake-stepper-value">{durationLabel(draft.minutes)}</span>
+						<button
+							type="button"
+							className="awake-icon"
+							aria-label="More time"
+							onClick={() => setDraft({ ...draft, minutes: stepMinutes(draft.minutes ?? 60, 1) })}
+						>
+							<Plus size={13} strokeWidth={2.6} />
+						</button>
 					</div>
 					<div className="awake-draft-buttons">
 						<button type="button" className="awake-link" onClick={() => setDraft(null)}>
@@ -363,6 +410,7 @@ export function AwakePanel({
 					</div>
 				</form>
 			)}
+			</div>
 		</div>
 	);
 }

@@ -1,14 +1,60 @@
 /* Keep awake and the sleep timer (AwakePanel.tsx): in the notch's Awake page
    and above the dock's Awake widget. */
 .awake-panel {
-	display: flex;
-	flex-direction: column;
-	gap: 7px;
-	padding: 10px 14px 12px;
 	color: var(--bloom-text, white);
 	font-size: 11.5px;
 	box-sizing: border-box;
 	width: 100%;
+}
+
+/* Everything scrolls inside, past this height: the wheel scrolls it rather
+   than turning the notch's page. */
+.awake-scroll {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 430px;
+	padding: 10px 14px 12px;
+	box-sizing: border-box;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+/* A setting with its switch on the right. */
+.awake-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 26px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.75));
+}
+
+/* A custom time: − 1 h 30 + Start. */
+.awake-stepper {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 6px 5px 10px;
+	border-radius: 10px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.06));
+}
+
+.awake-stepper-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.awake-stepper-value {
+	min-width: 58px;
+	text-align: center;
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
 }
 
 .awake-head {

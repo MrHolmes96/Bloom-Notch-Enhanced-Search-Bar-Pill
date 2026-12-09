@@ -51,7 +51,7 @@ export const WIDGETS: WidgetInfo[] = [
 	{ kind: "disk", label: "Disk", section: "Status", size: "small" },
 	{ kind: "net", label: "Network", section: "Status", size: "wide" },
 	{ kind: "tray", label: "Tray", section: "Status", size: "small" },
-	{ kind: "awake", label: "Awake", section: "Tasks & timers", size: "small" },
+	{ kind: "awake", label: "Power Timer", section: "Tasks & timers", size: "small" },
 	{ kind: "clock", label: "Clock", section: "Clock & calendar", size: "wide" },
 	{ kind: "date", label: "Date", section: "Clock & calendar", size: "small" },
 	{ kind: "worldclock", label: "World clock", section: "Clock & calendar", size: "wide" },

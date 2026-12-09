@@ -40,6 +40,7 @@ import { BluetoothPanel } from "./components/BluetoothPanel";
 import { TrayPanel, trayPanelHeight } from "./components/TrayPanel";
 import { TrayGlyph, useTray } from "./dockWidgets/tray";
 import { AwakePanel } from "./components/AwakePanel";
+import { WeatherPanel } from "./components/WeatherPanel";
 import { shortLeft, shownTimer, timeLeft, useAwake } from "./awake";
 import { useStoredFlag, useStoredString } from "./settings/useStoredSetting";
 import { KeyboardLayoutMenu } from "./components/KeyboardLayoutMenu";
@@ -105,8 +106,7 @@ import {
 	Check,
 	ExternalLink,
 	Trash2,
-	Coffee,
-	Moon
+	Power
 } from "lucide-react";
 import {
 	LocalSendBar,
@@ -155,7 +155,8 @@ type NotchPage =
 	| "tray"
 	| "wifi"
 	| "bluetooth"
-	| "awake";
+	| "awake"
+	| "weather";
 const NOTCH_PAGES: readonly NotchPage[] = [
 	...NOTCH_PANELS,
 	"shelf",
@@ -165,10 +166,11 @@ const NOTCH_PAGES: readonly NotchPage[] = [
 	"tray",
 	"wifi",
 	"bluetooth",
-	"awake"
+	"awake",
+	"weather"
 ];
 /** Quick looks, never reopened as the last page (the notch opens on its usual one). */
-const QUICK_LOOKS: readonly NotchPage[] = ["tray", "awake"];
+const QUICK_LOOKS: readonly NotchPage[] = ["tray", "awake", "weather"];
 const asNotchPage = (value: unknown): NotchPage | null =>
 	NOTCH_PAGES.includes(value as NotchPage) ? (value as NotchPage) : null;
 
@@ -553,7 +555,8 @@ type BloomMode =
 	| "tray"
 	| "wifi"
 	| "bluetooth"
-	| "awake";
+	| "awake"
+	| "weather";
 
 // The shelf is a short-lived stash: one row, newest first, oldest evicted.
 const SHELF_MAX_ITEMS = 10;
@@ -1062,6 +1065,12 @@ function App() {
 	// Keep awake and the sleep timer (its status widget and page).
 	const awake = useAwake(true);
 	const [awakeHeight, setAwakeHeight] = useState(360);
+	// The weather page (from the Weather status widget): its height, and
+	// whether it opened with a click (the days ahead show at once).
+	const [weatherHeight, setWeatherHeight] = useState(220);
+	const [weatherClicked, setWeatherClicked] = useState(false);
+	const weatherHoverRef = useRef(0);
+	const [weatherOpensOn] = useStoredString("bloom-notch-weather-open", "hover");
 	const awakeHoverRef = useRef(0);
 	// Quick notes and to-dos, reached through the scroll menu.
 	const [notes, setNotes] = useState<NoteItem[]>(() => parseNotes(localStorage.getItem(NOTES_KEY)));
@@ -1147,7 +1156,8 @@ function App() {
 		weatherCondition,
 		weatherIcon: WeatherIcon,
 		cityName,
-		tempUnit
+		tempUnit,
+		forecast: weatherForecast
 	} = useWeather(settingsWeatherEnabled);
 
 	useEffect(() => {
@@ -1830,7 +1840,8 @@ function App() {
 			prev === "tray" ||
 			prev === "wifi" ||
 			prev === "bluetooth" ||
-			prev === "awake"
+			prev === "awake" ||
+			prev === "weather"
 				? restingModeRef.current
 				: prev
 		);
@@ -2168,8 +2179,11 @@ function App() {
 		// scrolls, and reaching its top or bottom doesn't turn the page. The
 		// rest of the notes page (the "Add a to-do" row, the header) still
 		// turns pages, as do the arrows. A list that fits turns pages too.
-		const notesList = target.closest(".notes-list") as HTMLElement | null;
-		if (notesList && notesList.scrollHeight - notesList.clientHeight > 1) {
+		const notesList = target.closest(".notes-list, .weather-scroll, .awake-scroll") as HTMLElement | null;
+		const scrollable =
+			notesList &&
+			(notesList.scrollHeight - notesList.clientHeight > 1 || notesList.scrollWidth - notesList.clientWidth > 1);
+		if (notesList && scrollable) {
 			// The rest of this gesture (a trackpad's momentum carrying on as
 			// the pointer leaves the list) doesn't turn the page either; a
 			// new one, after a pause, does.
@@ -3227,9 +3241,20 @@ function App() {
 				if (!settingsWeatherEnabled || temperature === null) return null;
 				return (
 					<div
-						className="passive-feature"
+						className="passive-feature passive-feature--target"
 						key="weather"
-						title={cityName ? `${weatherCondition} — ${cityName}` : weatherCondition}
+						title={`${cityName ? `${weatherCondition} — ${cityName}` : weatherCondition}\n${
+							weatherOpensOn === "click" ? "Click for the forecast" : "Point at it for today, click for the days ahead"
+						}`}
+						{...pointToOpen(weatherHoverRef, "weather", 320, weatherOpensOn !== "click")}
+						onMouseEnter={() => setWeatherClicked(false)}
+						onClick={(e) => {
+							e.stopPropagation();
+							window.clearTimeout(weatherHoverRef.current);
+							weatherHoverRef.current = 0;
+							setWeatherClicked(true);
+							if (bloomModeRef.current !== "weather") openPeek("weather");
+						}}
 					>
 						<WeatherIcon size={12} strokeWidth={2.2} />
 						<span className="label">
@@ -3287,9 +3312,10 @@ function App() {
 						className={`passive-feature passive-feature--awake${keep ? " is-on" : ""}${timer && !keep ? " is-timer" : ""}`}
 						key="awake"
 						title={
-							(keep ? "Keeping awake: click to stop" : "Keep awake: click to start") +
-							(timer ? `\nSleep timer: ${timeLeft(timer.at - awake.now)} left` : "") +
-							"\nPoint at it for durations, the sleep timer and presets"
+							"Power Timer\n" +
+							(keep ? "Keeping the PC awake: click to stop" : "Click to keep the PC awake") +
+							(timer ? `\nTimer: ${timeLeft(timer.at - awake.now)} left` : "") +
+							"\nPoint at it for times, the timer and presets"
 						}
 						{...pointToOpen(awakeHoverRef, "awake", 320)}
 						onClick={(e) => {
@@ -3299,7 +3325,7 @@ function App() {
 							awake.toggle();
 						}}
 					>
-						{timer && !keep ? <Moon size={13} strokeWidth={2.3} /> : <Coffee size={13} strokeWidth={2.3} />}
+						<Power size={13} strokeWidth={2.5} />
 						{left && <span className="label">{left}</span>}
 					</div>
 				);
@@ -3403,6 +3429,7 @@ function App() {
 		if (bloomMode === "command-center" && isOpen) return 350;
 		if (bloomMode === "wifi" || bloomMode === "bluetooth") return 350;
 		if (bloomMode === "awake") return 380;
+		if (bloomMode === "weather") return 380;
 		if (bloomMode === "tray") return Math.max(350, peek?.page === "tray" ? peek.width : 0);
 		if (showMusicPlayer) {
 			const player = mediaLayout === "compact" ? 300 : 340;
@@ -3466,6 +3493,7 @@ function App() {
 		// that clicked the tray button is still inside the notch.
 		if (bloomMode === "tray") return Math.max(36 + trayHeight, ccHeight);
 		if (bloomMode === "awake") return 36 + awakeHeight;
+		if (bloomMode === "weather") return 36 + weatherHeight;
 		if (bloomMode === "status") return 36;
 		if (showMusicPlayer) {
 			const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;
@@ -4429,6 +4457,29 @@ function App() {
 									)}
 								</AnimatePresence>
 
+								{/* The weather: now, today hour by hour, the days ahead */}
+								<AnimatePresence>
+									{bloomMode === "weather" && (
+										<motion.div
+											key="weather-view"
+											initial={{ opacity: 0 }}
+											animate={{ opacity: 1 }}
+											exit={{ opacity: 0, filter: "blur(4px)", transition: { duration: 0.1 } }}
+											transition={{ type: "spring", stiffness: 400, damping: 30 }}
+										>
+											<WeatherPanel
+												forecast={weatherForecast}
+												temperature={temperature}
+												condition={weatherCondition}
+												city={cityName}
+												unit={tempUnit}
+												daysOpen={weatherClicked || weatherOpensOn === "click"}
+												onHeightChange={setWeatherHeight}
+											/>
+										</motion.div>
+									)}
+								</AnimatePresence>
+
 								{/* System tray, opened from the controls panel's tray button */}
 								<AnimatePresence>
 									{bloomMode === "tray" && (
@@ -4857,6 +4908,7 @@ function App() {
 													onChange={saveNotes}
 													onPinChange={setNotchPinned}
 													onLayoutChange={setNotesLayout}
+													active={isOpen}
 												/>
 											</PanelBoundary>
 										</motion.div>

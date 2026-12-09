@@ -6,7 +6,7 @@ import {
 	MemoryStick,
 	HardDrive,
 	ArrowUpDown,
-	Coffee,
+	Power,
 	LayoutGrid,
 	X,
 	ArrowLeftRight,
@@ -39,7 +39,7 @@ const WIDGET_DEFS: WidgetDef[] = [
 	{ id: "ram", label: "RAM", icon: MemoryStick, color: "#a78bfa" , about: "How much memory is in use" },
 	{ id: "disk", label: "Disk", icon: HardDrive, color: "#38bdf8" , about: "Free space on the system drive" },
 	{ id: "net", label: "Net", icon: ArrowUpDown, color: "#2dd4bf" , about: "Upload and download speed" },
-	{ id: "awake", label: "Awake", icon: Coffee, color: "#fbbf24" , about: "Keep awake and the sleep timer" },
+	{ id: "awake", label: "Power Timer", icon: Power, color: "#fbbf24" , about: "Keep the PC awake, and a sleep or shut-down timer" },
 	{ id: "tray", label: "Tray", icon: LayoutGrid, color: "#f472b6" , about: "The system tray's icons" }
 ];
 

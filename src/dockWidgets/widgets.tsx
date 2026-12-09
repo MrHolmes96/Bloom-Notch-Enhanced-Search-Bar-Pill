@@ -24,7 +24,7 @@ import {
 import { formatClock } from "../hooks/useClock24h";
 import { speed, type Media, type Metrics, type TodayTasks } from "./data";
 import { TrayWidget, type TrayData } from "./tray";
-import { Coffee, Moon as MoonIcon } from "lucide-react";
+import { Power } from "lucide-react";
 import { shortLeft, shownTimer, type AwakeState } from "../awake";
 import type { WidgetKind, WidgetSize } from "./model";
 
@@ -290,7 +290,7 @@ export function Widget({
 				<button
 					type="button"
 					className={`dw-awake dw-awake--${size}${keep ? " is-on" : ""}${timer ? " has-timer" : ""}`}
-					title={keep ? "Keeping awake: click to stop" : "Keep awake: click to start, point for more"}
+					title={`Power Timer\n${keep ? "Keeping the PC awake: click to stop" : "Click to keep the PC awake"}; point at it for more`}
 					onPointerEnter={() => say("hover")}
 					onPointerLeave={() => say("leave")}
 					onClick={(e) => {
@@ -298,7 +298,7 @@ export function Widget({
 						say("toggle");
 					}}
 				>
-					{timer && !keep ? <MoonIcon size={16} strokeWidth={2.2} /> : <Coffee size={16} strokeWidth={2.2} />}
+					<Power size={16} strokeWidth={2.4} />
 					{left && <span>{left}</span>}
 					{timer && keep && <i className="dw-awake-moon" aria-hidden="true" />}
 				</button>

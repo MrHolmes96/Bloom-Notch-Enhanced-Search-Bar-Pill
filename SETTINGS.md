@@ -22,6 +22,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | Key                                | Type                             | Default       | Description                                                                                                                                                                      |
 | ---------------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bloom-dock-icon-sizes` | JSON object `{ "<app path, lower case>": steps }` | `{}` | Per-app icon size on top of the automatic sizing (right-click an app > Icon Size, − / +): each step is 2 px on a 30 px icon, from −3 to +4; Auto (0) is left out. For an app whose icon still reads smaller or bigger than the rest, such as a dark tile on a dark dock. Browser-hosted apps are keyed `<path>:<name>`. |
+| `bloom-dock-icon-size-menu` | `"true"` / `"false"` | `"false"` | Icon Size (− / +) in an app's right-click menu in the dock (Settings > Dock > Icon Size in the Right-Click Menu). Off, the menu doesn't show it; sizes already set stay. |
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
 | `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
@@ -76,6 +77,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-weather-cached-temp`      | number string                | (none)      | Cached temperature value shown before next API fetch.                              |
 | `bloom-weather-cached-condition` | string                       | (none)      | Cached weather condition text (e.g. "Partly Cloudy").                              |
 | `bloom-temp-unit`                | `"celsius"` / `"fahrenheit"` | `"celsius"` | Temperature display unit.                                                          |
+| `bloom-notch-weather-open` | `"hover"` / `"click"` | `"hover"` | The Weather status widget's forecast (Settings > Notch > Status Widgets > Weather > Forecast Opens): `hover`, pointed at for a moment it opens the weather page (now in detail and today hour by hour) and a click adds the days ahead; `click`, a click opens it all. The days show 7, then all 16 the forecast reaches. It closes when the pointer leaves the notch, and the notch opens again on its page. |
 
 ### Modules
 
@@ -88,6 +90,9 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-bt-bubble` | `"true"` / `"false"` | `"true"` | The battery bubble beside the notch while a Bluetooth device is connected: each device's type and battery (Settings > Notch > Bluetooth). A click opens the Bluetooth page. |
 | `bloom-bt-low-battery` | number string (percent), `"0"` = off | `"20"` | A notification when a connected Bluetooth device is at this level or less, once until it is charged above it. Batteries are red at this level. |
 | `bloom-notch-notes-view` | `"all"` / `"notes"` / `"todos"` | `"all"` | What the notch's Notes page lists: both sections (Notes and To-Do), or one of them. |
+| `bloom-notch-note-folders` | JSON array of `{ id, name, kind: "notes"\|"todos"\|"shared", created }` | `"[]"` | Folders for the notch's notes and to-dos: a notes folder holds notes, a to-do folder to-dos, a shared one both (a project). Made with the folder button or "+ New folder…" in the folder filter; renamed and deleted from its line in the list (deleting keeps what was in it, in no folder). An item's folder is its `folder` (a folder id) in `bloom-notch-notes`, set with the folder button on its line; with a folder picked in the filter, new items go in it. |
+| `bloom-notch-notes-folder` | `""` / `"none"` / a folder id | `""` | The folder filter: all (each section's folders as lines that open to their items, then the items in none), only the items in no folder, or only one folder's items. |
+| `bloom-notch-notes-collapsed` | JSON array of `"notes:<id>"` / `"todos:<id>"` | `"[]"` | Folders closed in the list, per section. |
 | `bloom-notch-notes-sort` | `"newest"` / `"oldest"` / `"az"` / `"za"` | `"newest"` | The order of the Notes page's lists (open to-dos always come before done ones). |
 | `bloom-notch-remember-panel` | `"true"` / `"false"` | `"true"` | Click opens the last-used panel when on; when off, click opens `bloom-notch-default-panel`. |
 | `bloom-notch-default-panel` | `"calendar"` / `"command-center"` / `"shelf"` / `"notes"` / `"blitzit"` / `"ghelper"` | `"calendar"` | Page opened on click when panel memory is off (Settings > Notch > Pages > Opens On). If that page is off, Controls opens instead. |
@@ -198,7 +203,7 @@ Example:
 }
 ```
 
-### Awake
+### Power Timer (keys `bloom-awake-*`)
 
 Keep the PC (and the screen) awake, and a sleep timer, without a separate app (the notch's status widget `"awake"`, the dock widget `awake`). Bloom holds Windows awake from its own thread (`SetThreadExecutionState`, the same request Awake-type apps and video players make); nothing in Windows' power settings is changed, and it ends when Bloom quits. What is running is kept in `awake.json` in Bloom's data folder, so it carries on after a restart of Bloom until it runs out; changes are sent to the notch and the dock as `awake-changed`.
 
@@ -213,7 +218,7 @@ The sleep timer does one thing when it runs out: `sleep` (Windows' sleep; on a M
 
 | Key                            | Type                 | Default   | Description                                                                                          |
 | ------------------------------ | -------------------- | --------- | ---------------------------------------------------------------------------------------------------- |
-| `bloom-notch-scale` | number `"0.8"`–`"1.3"` | `bloom-scale`, else `"1.0"` | Size of the notch and its text, the volume and brightness pop-ups and the settings window (Settings > Appearance > Notch Size). |
+| `bloom-notch-scale` | number `"0.8"`–`"1.3"` (Settings steps 0.02) | `bloom-scale`, else `"1.0"` | Size of the notch and its text, the volume and brightness pop-ups and the settings window (Settings > Appearance > Notch Size). |
 | `bloom-dock-scale` | number `"0.8"`–`"1.3"` | `bloom-scale`, else `"1.0"` | Size of the dock, its icons and its menus (Settings > Appearance > Dock Size). |
 | `bloom-start-portals` | `"true"` / `"false"` | `"false"` | Portals starts as administrator as you sign in, through Bloom's scheduled task "Bloom Start Portals" (set up once with Windows' permission): Windows runs it at sign-in, alongside Bloom, at normal priority; it runs `bloom.exe --launch-portals`, which starts Portals at normal priority and keeps its loading pop-up off the screen. A task set up by an earlier Bloom (no sign-in trigger) is run by Bloom as Bloom starts, and Bloom asks once to update it. Each step is logged to `startup-timing.log`. Other scheduled tasks that start Portals are switched off meanwhile and back on when this is turned off (Settings > Integrations > Portals; Connect / the × in Settings > Integrations switch it too). |
 | `bloom-settings-sidebar-open` | JSON `{ category: true/false }` (Settings window's localStorage) | `{}` | Which categories in the Settings sidebar show their pages; the arrow beside each one shows or hides them, and going to one of a category's pages shows them. Replaces `bloom-settings-integrations-open`, read once. |

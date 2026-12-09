@@ -18,12 +18,13 @@ import {
 	Plus,
 	X,
 	Contrast,
-	Layers
+	Layers,
+	Scaling
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { SettingRow } from "./SettingRow";
-import { useStoredString } from "./useStoredSetting";
+import { useStoredFlag, useStoredString } from "./useStoredSetting";
 import { RecycleBinSettings } from "./RecycleBinSettings";
 import { PreviewStyleRow } from "./PreviewStyleRow";
 import { KNOWN_FOLDER_OPTIONS, parseEnabledFolders, parseCustomFolders } from "../dockExtras";
@@ -138,6 +139,9 @@ export function DockTab({
 		e.target.value = "";
 	};
 
+	// Icon Size in an app's right-click menu: only when turned on here.
+	const [iconSizeMenu, setIconSizeMenu] = useStoredFlag("bloom-dock-icon-size-menu", false);
+
 	if (!dockEnabled && section !== "behavior") {
 		return (
 			<div className="setting-group-note">
@@ -241,6 +245,21 @@ export function DockTab({
 						<SettingRow icon={Circle} label="Icon Only" desc="Remove icon background and padding">
 							<label className="toggle-switch">
 								<input type="checkbox" checked={dockIconOnly} onChange={toggleDockIconOnly} />
+								<span className="slider"></span>
+							</label>
+						</SettingRow>
+
+						<SettingRow
+							icon={Scaling}
+							label="Icon Size in the Right-Click Menu"
+							desc="Size each app's icon up or down from its right-click menu; sizes already set stay either way"
+						>
+							<label className="toggle-switch">
+								<input
+									type="checkbox"
+									checked={iconSizeMenu}
+									onChange={(e) => setIconSizeMenu(e.target.checked)}
+								/>
 								<span className="slider"></span>
 							</label>
 						</SettingRow>

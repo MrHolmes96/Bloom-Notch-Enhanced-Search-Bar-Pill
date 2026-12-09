@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorContent, Extension, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { Plugin } from "@tiptap/pm/state";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
@@ -57,6 +59,8 @@ function whenText(time: number, h24: boolean) {
 
 interface NoteEditorProps {
 	note: NoteItem;
+	/** The notch is open on it: then it takes the keyboard at once. */
+	active?: boolean;
 	onPinChange: (pinned: boolean) => void;
 	/** Saves the note's text (Markdown), a moment after each pause in typing,
 	 * with what changed about its items that are to-dos. */
@@ -69,6 +73,29 @@ interface NoteEditorProps {
 	onClose: (text: string) => void;
 	onDelete: () => void;
 }
+
+/**
+ * A new line starts without the bold, italic, underline or strikethrough of
+ * the line before (Enter would carry them on, and they could only be turned
+ * off after typing). Turning one on in an empty line still works: that
+ * changes no text, so it is left alone.
+ */
+const FreshLine = Extension.create({
+	name: "freshLine",
+	addProseMirrorPlugins() {
+		return [
+			new Plugin({
+				appendTransaction(transactions, _old, state) {
+					if (!transactions.some((t) => t.docChanged)) return null;
+					const { selection } = state;
+					if (!selection.empty || selection.$from.parent.content.size !== 0) return null;
+					if (!state.storedMarks?.length) return null;
+					return state.tr.setStoredMarks([]);
+				}
+			})
+		];
+	}
+});
 
 /** A toolbar button that leaves the text's selection where it is. */
 function ToolButton({
@@ -123,6 +150,7 @@ function pickable(e: Editor) {
 
 export default function NoteEditor({
 	note,
+	active = true,
 	onPinChange,
 	onSave,
 	onTitle,
@@ -158,6 +186,7 @@ export default function NoteEditor({
 			TaskItem.configure({ nested: true }),
 			Placeholder.configure({ placeholder: "Write your note…" }),
 			Markdown,
+			FreshLine,
 			TodoLinks.configure({ linked: () => note.todoLinks ?? [] })
 		],
 		// Notes written before the toolbar are plain text, a paragraph a line.
@@ -303,6 +332,24 @@ export default function NoteEditor({
 	};
 	closeRef.current = close;
 	openLinkRef.current = openLink;
+
+	// Open (again) on the note: the notch takes the keyboard and the note the
+	// cursor, where it was, so typing goes straight in without clicking it
+	// (the notch's window doesn't take the keyboard by itself when shown).
+	useEffect(() => {
+		if (!active || !alive(editor)) return;
+		const timer = window.setTimeout(() => {
+			getCurrentWindow()
+				.setFocus()
+				.catch(() => {})
+				.finally(() => {
+					if (alive(editor) && !panelRef.current?.contains(document.activeElement)) {
+						editor.commands.focus();
+					}
+				});
+		}, 60);
+		return () => window.clearTimeout(timer);
+	}, [active, editor]);
 
 	// Leaving the page (or the notch closing) saves it.
 	useEffect(() => {

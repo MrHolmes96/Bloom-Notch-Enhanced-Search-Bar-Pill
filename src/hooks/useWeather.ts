@@ -53,7 +53,42 @@ interface WeatherState {
 	temperature: number | null;
 	weatherCondition: string;
 	weatherIcon: ComponentType<LucideProps>;
+	forecast: Forecast | null;
 }
+
+/** The weather now in more detail, today hour by hour, and 16 days ahead. */
+export interface Forecast {
+	now: {
+		code: number;
+		feels: number;
+		humidity: number;
+		wind: number;
+		gusts: number;
+		precipitation: number;
+		isDay: boolean;
+	};
+	/** From this hour on, 24 hours. */
+	hours: { time: string; temp: number; code: number; rain: number; isDay: boolean }[];
+	/** From today, up to 16 days. */
+	days: {
+		date: string;
+		code: number;
+		max: number;
+		min: number;
+		rain: number;
+		rainSum: number;
+		wind: number;
+		sunrise: string;
+		sunset: string;
+	}[];
+	/** km/h or mph, mm or inch, as the temperature's unit. */
+	windUnit: string;
+	rainUnit: string;
+	fetched: number;
+}
+
+export const conditionOf = (code: number) => WMO_CODES[code] || "Unknown";
+export const iconOf = (code: number, isDay = true) => getWeatherIcon(conditionOf(code), isDay);
 
 interface ResolvedLocation {
 	lat: number;
@@ -93,9 +128,17 @@ async function fetchWeatherForCoords(
 	longitude: number,
 	unit: string
 ): Promise<WeatherState> {
-	const unitParam = unit === "fahrenheit" ? "&temperature_unit=fahrenheit" : "";
+	const fahrenheit = unit === "fahrenheit";
+	const unitParam = fahrenheit
+		? "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
+		: "";
+	// One request: now, the next hours and 16 days, for the picked city only.
 	const response = await fetch(
-		`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,is_day&timezone=auto${unitParam}`
+		`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+			"&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,precipitation" +
+			"&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+			"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset" +
+			`&forecast_days=16&timezone=auto${unitParam}`
 	);
 
 	if (!response.ok) {
@@ -104,7 +147,7 @@ async function fetchWeatherForCoords(
 
 	const data = await response.json();
 
-	if (!data?.current?.temperature_2m) {
+	if (typeof data?.current?.temperature_2m !== "number") {
 		throw new Error("Invalid weather API response shape");
 	}
 
@@ -116,8 +159,57 @@ async function fetchWeatherForCoords(
 	return {
 		temperature: temp,
 		weatherCondition: condition,
-		weatherIcon: getWeatherIcon(condition, isDay)
+		weatherIcon: getWeatherIcon(condition, isDay),
+		forecast: readForecast(data, fahrenheit)
 	};
+}
+
+function readForecast(data: any, fahrenheit: boolean): Forecast | null {
+	try {
+		const c = data.current;
+		const h = data.hourly;
+		const d = data.daily;
+		// The hours from this one on (the API's times are the city's local time).
+		const nowKey = String(c.time ?? "").slice(0, 13);
+		let from = (h.time as string[]).findIndex((t) => t.slice(0, 13) >= nowKey);
+		if (from < 0) from = 0;
+		const hours = (h.time as string[]).slice(from, from + 24).map((time, i) => ({
+			time,
+			temp: Math.round(h.temperature_2m[from + i]),
+			code: h.weather_code[from + i],
+			rain: h.precipitation_probability?.[from + i] ?? 0,
+			isDay: h.is_day?.[from + i] === 1
+		}));
+		const days = (d.time as string[]).map((date, i) => ({
+			date,
+			code: d.weather_code[i],
+			max: Math.round(d.temperature_2m_max[i]),
+			min: Math.round(d.temperature_2m_min[i]),
+			rain: d.precipitation_probability_max?.[i] ?? 0,
+			rainSum: d.precipitation_sum?.[i] ?? 0,
+			wind: Math.round(d.wind_speed_10m_max?.[i] ?? 0),
+			sunrise: d.sunrise?.[i] ?? "",
+			sunset: d.sunset?.[i] ?? ""
+		}));
+		return {
+			now: {
+				code: c.weather_code,
+				feels: Math.round(c.apparent_temperature),
+				humidity: Math.round(c.relative_humidity_2m),
+				wind: Math.round(c.wind_speed_10m),
+				gusts: Math.round(c.wind_gusts_10m ?? 0),
+				precipitation: c.precipitation ?? 0,
+				isDay: c.is_day === 1
+			},
+			hours,
+			days,
+			windUnit: fahrenheit ? "mph" : "km/h",
+			rainUnit: fahrenheit ? "in" : "mm",
+			fetched: Date.now()
+		};
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -176,6 +268,7 @@ export function useWeather(enabled: boolean) {
 		() => localStorage.getItem("bloom-weather-cached-condition") || ""
 	);
 	const [weatherIcon, setWeatherIcon] = useState<ComponentType<LucideProps>>(() => Thermometer);
+	const [forecast, setForecast] = useState<Forecast | null>(null);
 	const [cityName, setCityName] = useState<string>(
 		() => localStorage.getItem("bloom-weather-city") || ""
 	);
@@ -199,6 +292,7 @@ export function useWeather(enabled: boolean) {
 				if (!location) {
 					setTemperature(null);
 					setWeatherCondition("");
+					setForecast(null);
 					setCityName("");
 					forgetWeather();
 					return;
@@ -208,6 +302,7 @@ export function useWeather(enabled: boolean) {
 				setTemperature(result.temperature);
 				setWeatherCondition(result.weatherCondition);
 				setWeatherIcon(() => result.weatherIcon);
+				setForecast(result.forecast);
 				persistWeather(result.temperature, result.weatherCondition);
 			} catch (e) {
 				console.warn("Weather fetch failed:", e);
@@ -326,6 +421,8 @@ export function useWeather(enabled: boolean) {
 		weatherCondition,
 		weatherIcon,
 		cityName,
-		tempUnit
+		tempUnit,
+		forecast,
+		refresh: () => doFetch(true)
 	};
 }

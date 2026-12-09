@@ -129,6 +129,7 @@ export function NotchTab({
 	const [shelfOpensOn, setShelfOpensOn] = useStoredString("bloom-notch-shelf-open", "click");
 	const [trayCountShown, setTrayCountShown] = useStoredFlag("bloom-notch-tray-count", true);
 	const [clock24h, setClock24h] = useStoredFlag("bloom-time-format-24h", false);
+	const [weatherOpensOn, setWeatherOpensOn] = useStoredString("bloom-notch-weather-open", "hover");
 	const [trayStyle, setTrayStyle] = useStoredString("bloom-notch-tray-style", "separate");
 	const [receiveMinutes, setReceiveMinutes] = useStoredString(
 		"bloom-shelf-localsend-receive-minutes",
@@ -261,14 +262,37 @@ export function NotchTab({
 	const widgetSettings = (id: string) => {
 		switch (id) {
 			case "weather":
-				return weatherControls;
+				return (
+					<>
+						<SettingRow
+							icon={MousePointer2}
+							label="Forecast Opens"
+							desc={
+								weatherOpensOn === "click"
+									? "With a click: now, today hour by hour and the days ahead"
+									: "When you point at it: now and today; a click shows the days ahead too"
+							}
+						>
+							<select
+								className="settings-select"
+								value={weatherOpensOn === "click" ? "click" : "hover"}
+								onChange={(e) => setWeatherOpensOn(e.target.value)}
+							>
+								<option value="hover">On hover</option>
+								<option value="click">On click</option>
+							</select>
+						</SettingRow>
+						{weatherControls}
+					</>
+				);
 			case "tray":
 				return traySettings;
 			case "awake":
 				return (
 					<span className="wl-note">
-						A click turns keep awake on (as you last used it) or off. Point at it for durations, the
-						sleep timer and presets; presets are made and removed right there.
+						A click keeps the PC awake (as you last used it) or stops it. Point at it for times, the
+						timer (sleep, shut down, restart, lock, screen off) and presets, which are made and removed
+						right there.
 					</span>
 				);
 			default:

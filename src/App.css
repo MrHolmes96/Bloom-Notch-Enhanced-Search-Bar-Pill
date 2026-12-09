@@ -2764,7 +2764,8 @@ img {
 /* Clickable status widgets (the tray, Awake): a hover highlight drawn around
    them, so their box is only what shows and the row spaces them exactly. */
 .passive-feature--tray,
-.passive-feature--awake {
+.passive-feature--awake,
+.passive-feature--target {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
@@ -2773,7 +2774,8 @@ img {
 }
 
 .passive-feature--tray::before,
-.passive-feature--awake::before {
+.passive-feature--awake::before,
+.passive-feature--target::before {
 	content: "";
 	position: absolute;
 	inset: -3px -5px;
@@ -2785,7 +2787,8 @@ img {
 }
 
 .passive-feature--tray:hover::before,
-.passive-feature--awake:hover::before {
+.passive-feature--awake:hover::before,
+.passive-feature--target:hover::before {
 	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
 }
 

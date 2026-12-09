@@ -2,6 +2,10 @@ import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "reac
 import {
 	ArrowDownUp,
 	Check,
+	ChevronRight,
+	Folder,
+	FolderInput,
+	FolderPlus,
 	ListTodo,
 	Maximize2,
 	Pencil,
@@ -46,7 +50,51 @@ export interface NoteItem {
 	todoLinks?: string[];
 	/** A to-do made from a note's item: that note, and the item's words. */
 	from?: { note: string; text: string };
+	/** The folder it is in (absent: none). */
+	folder?: string;
 }
+
+/**
+ * A folder for notes, for to-dos, or shared (a project's notes and to-dos
+ * together). Kept in `bloom-notch-note-folders`.
+ */
+export interface NoteFolder {
+	id: string;
+	name: string;
+	kind: "notes" | "todos" | "shared";
+	created: number;
+}
+
+export const FOLDERS_KEY = "bloom-notch-note-folders";
+const FOLDER_FILTER_KEY = "bloom-notch-notes-folder";
+const COLLAPSED_KEY = "bloom-notch-notes-collapsed";
+
+export function parseFolders(raw: unknown): NoteFolder[] {
+	try {
+		const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+		return Array.isArray(parsed)
+			? parsed.filter(
+					(f) =>
+						f &&
+						typeof f.id === "string" &&
+						typeof f.name === "string" &&
+						(f.kind === "notes" || f.kind === "todos" || f.kind === "shared")
+				)
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+/** Whether a folder can hold notes (or to-dos). */
+const holds = (folder: NoteFolder, kind: "notes" | "todos") =>
+	folder.kind === "shared" || folder.kind === kind;
+
+const FOLDER_KIND_LABEL: Record<NoteFolder["kind"], string> = {
+	notes: "Notes",
+	todos: "To-Do",
+	shared: "Shared"
+};
 
 /** What the note's editor hands over with its text (see noteTodos.ts). */
 export interface TodoSync {
@@ -73,6 +121,9 @@ export interface NotesLayout {
 	view: NotesView;
 	/** A note is open as a full page. */
 	editorOpen: boolean;
+	/** The list's rows (items and folders) and section headings, as shown. */
+	rows?: number;
+	headers?: number;
 }
 
 export const NOTES_KEY = "bloom-notch-notes";
@@ -101,10 +152,10 @@ export function notesEditorSize(scale: number) {
 }
 
 const SORT_LABELS: Record<NotesSort, string> = {
-	newest: "Newest first",
-	oldest: "Oldest first",
-	az: "A to Z",
-	za: "Z to A"
+	newest: "Newest",
+	oldest: "Oldest",
+	az: "A–Z",
+	za: "Z–A"
 };
 const SORT_ORDER: NotesSort[] = ["newest", "oldest", "az", "za"];
 
@@ -146,8 +197,8 @@ function sections(items: NoteItem[], view: NotesView) {
 export function notesPanelHeight(items: NoteItem[], layout: NotesLayout, scale = 1) {
 	if (layout.editorOpen) return notesEditorSize(scale).height - 36;
 	const shown = sections(items, layout.view);
-	const rows = shown.reduce((sum, s) => sum + s.items.length, 0);
-	const headers = layout.view === "all" ? shown.length : 0;
+	const rows = layout.rows ?? shown.reduce((sum, s) => sum + s.items.length, 0);
+	const headers = layout.headers ?? (layout.view === "all" ? shown.length : 0);
 	const content = rows * NOTES_ROW_HEIGHT + headers * HEADER_HEIGHT;
 	const list = rows === 0 ? 34 : Math.min(content, LIST_MAX_HEIGHT);
 	const clear = items.some((n) => n.done) && layout.view !== "notes" ? 28 : 0;
@@ -169,6 +220,67 @@ function sorted(items: NoteItem[], sort: NotesSort, kind: "notes" | "todos") {
 	return list;
 }
 
+/** A line of the list: a folder (with how many it holds here), or an item. */
+type ListLine =
+	| { type: "folder"; folder: NoteFolder; count: number; open: boolean }
+	| { type: "item"; item: NoteItem; nested: boolean };
+
+/**
+ * The list's sections as shown: with no folder picked, each section's
+ * folders (that can hold its kind) as lines that open to their items, then
+ * the items in no folder; with a folder picked, only its items; with "No
+ * folder", only the items in none.
+ */
+function buildList(
+	items: NoteItem[],
+	folders: NoteFolder[],
+	view: NotesView,
+	filter: string,
+	collapsed: Set<string>,
+	sort: NotesSort
+) {
+	const known = new Set(folders.map((f) => f.id));
+	const folderOf = (n: NoteItem) => (n.folder && known.has(n.folder) ? n.folder : "");
+	const picked = folders.find((f) => f.id === filter);
+	const out: { kind: "notes" | "todos"; lines: ListLine[]; count: number }[] = [];
+	for (const kind of ["notes", "todos"] as const) {
+		if (view === "notes" && kind === "todos") continue;
+		if (view === "todos" && kind === "notes") continue;
+		if (picked && !holds(picked, kind)) continue;
+		const ofKind = items.filter((n) => (kind === "todos") === n.todo);
+		const lines: ListLine[] = [];
+		let count = 0;
+		if (picked) {
+			for (const item of sorted(ofKind.filter((n) => folderOf(n) === picked.id), sort, kind)) {
+				lines.push({ type: "item", item, nested: false });
+				count++;
+			}
+		} else {
+			if (filter !== "none") {
+				const mine = folders
+					.filter((f) => holds(f, kind))
+					.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+				for (const folder of mine) {
+					const inside = ofKind.filter((n) => folderOf(n) === folder.id);
+					const open = !collapsed.has(`${kind}:${folder.id}`);
+					lines.push({ type: "folder", folder, count: inside.length, open });
+					count += inside.length;
+					if (open) {
+						for (const item of sorted(inside, sort, kind)) lines.push({ type: "item", item, nested: true });
+					}
+				}
+			}
+			for (const item of sorted(ofKind.filter((n) => !folderOf(n)), sort, kind)) {
+				lines.push({ type: "item", item, nested: false });
+				count++;
+			}
+		}
+		out.push({ kind, lines, count });
+	}
+	// In "All", a section with nothing in it isn't shown.
+	return view === "all" ? out.filter((s) => s.lines.length > 0) : out;
+}
+
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 interface NotesPanelProps {
@@ -178,6 +290,8 @@ interface NotesPanelProps {
 	onPinChange: (pinned: boolean) => void;
 	/** The view and whether a note is open, for the notch's size. */
 	onLayoutChange: (layout: NotesLayout) => void;
+	/** The notch is open on the notes: an open note takes the keyboard. */
+	active?: boolean;
 }
 
 // Drawn again only when the notes change, not on every redraw of the notch.
@@ -185,7 +299,8 @@ export const NotesPanel = memo(function NotesPanel({
 	items,
 	onChange,
 	onPinChange,
-	onLayoutChange
+	onLayoutChange,
+	active = true
 }: NotesPanelProps) {
 	const [draft, setDraft] = useState("");
 	const [todo, setTodo] = useState(() => localStorage.getItem("bloom-notch-notes-kind") !== "note");
@@ -200,6 +315,69 @@ export const NotesPanel = memo(function NotesPanel({
 		readNotesSort(localStorage.getItem(SORT_KEY))
 	);
 	const [openNote, setOpenNote] = useState<string | null>(null);
+	// Folders: notes', to-dos' and shared ones; the one picked in the filter
+	// ("" all, "none" items in no folder); folders closed in the list.
+	const [folders, setFoldersState] = useState<NoteFolder[]>(() =>
+		parseFolders(localStorage.getItem(FOLDERS_KEY))
+	);
+	const [folderFilter, setFolderFilterState] = useState(
+		() => localStorage.getItem(FOLDER_FILTER_KEY) ?? ""
+	);
+	const [collapsed, setCollapsedState] = useState<Set<string>>(() => {
+		try {
+			return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]"));
+		} catch {
+			return new Set();
+		}
+	});
+	/** A folder being made (its kind and name), or renamed (its id). */
+	const [folderDraft, setFolderDraft] = useState<{ id?: string; name: string; kind: NoteFolder["kind"] } | null>(
+		null
+	);
+	const setFolders = (next: NoteFolder[]) => {
+		setFoldersState(next);
+		saveStoredSetting(FOLDERS_KEY, JSON.stringify(next));
+	};
+	const setFolderFilter = (next: string) => {
+		setFolderFilterState(next);
+		saveStoredSetting(FOLDER_FILTER_KEY, next);
+	};
+	const toggleFolder = (key: string) => {
+		const next = new Set(collapsed);
+		if (next.has(key)) next.delete(key);
+		else next.add(key);
+		setCollapsedState(next);
+		saveStoredSetting(COLLAPSED_KEY, JSON.stringify([...next]));
+	};
+	// A folder deleted elsewhere: the filter goes back to all.
+	const pickedFolder = folders.find((f) => f.id === folderFilter);
+	useEffect(() => {
+		if (folderFilter && folderFilter !== "none" && !pickedFolder) setFolderFilter("");
+	}, [folderFilter, pickedFolder]);
+	const saveFolderDraft = () => {
+		if (!folderDraft) return;
+		const name = folderDraft.name.trim();
+		if (!name) {
+			setFolderDraft(null);
+			return;
+		}
+		if (folderDraft.id) {
+			setFolders(folders.map((f) => (f.id === folderDraft.id ? { ...f, name } : f)));
+		} else {
+			const folder: NoteFolder = { id: newId(), name, kind: folderDraft.kind, created: Date.now() };
+			setFolders([...folders, folder]);
+		}
+		setFolderDraft(null);
+		onPinChange(false);
+	};
+	/** A folder goes; what was in it stays, in no folder. */
+	const deleteFolder = (folder: NoteFolder) => {
+		setFolders(folders.filter((f) => f.id !== folder.id));
+		onChange(items.map((n) => (n.folder === folder.id ? { ...n, folder: undefined } : n)));
+		if (folderFilter === folder.id) setFolderFilter("");
+	};
+	const moveTo = (item: NoteItem, folder: string) =>
+		onChange(items.map((n) => (n.id === item.id ? { ...n, folder: folder || undefined } : n)));
 
 	// The latest list, for the editor's saves (it keeps typing between them).
 	const itemsRef = useRef(items);
@@ -215,9 +393,15 @@ export const NotesPanel = memo(function NotesPanel({
 		void loadNoteEditor();
 	}, []);
 
+	const list = useMemo(
+		() => buildList(items, folders, view, folderFilter, collapsed, sort),
+		[items, folders, view, folderFilter, collapsed, sort]
+	);
+	const listRows = list.reduce((sum, section) => sum + section.lines.length, 0);
+	const listHeaders = view === "all" ? list.length : 0;
 	useEffect(() => {
-		onLayoutChange({ view, editorOpen: openNote !== null });
-	}, [view, openNote]);
+		onLayoutChange({ view, editorOpen: openNote !== null, rows: listRows, headers: listHeaders });
+	}, [view, openNote, listRows, listHeaders]);
 
 	// A note deleted elsewhere (another window) closes its page.
 	useEffect(() => {
@@ -237,7 +421,8 @@ export const NotesPanel = memo(function NotesPanel({
 	const add = () => {
 		const text = draft.trim();
 		if (!text) return;
-		onChange([{ id: newId(), text, todo, done: false, created: Date.now() }, ...items]);
+		const folder = pickedFolder && holds(pickedFolder, todo ? "todos" : "notes") ? pickedFolder.id : undefined;
+		onChange([{ id: newId(), text, todo, done: false, created: Date.now(), folder }, ...items]);
 		setDraft("");
 		// A new item shows in its section.
 		if (view !== "all" && (view === "todos") !== todo) setView("all");
@@ -246,8 +431,9 @@ export const NotesPanel = memo(function NotesPanel({
 	/** Opens a new note as a full page, starting with what was typed. */
 	const addFullNote = () => {
 		const id = newId();
+		const folder = pickedFolder && holds(pickedFolder, "notes") ? pickedFolder.id : undefined;
 		onChange([
-			{ id, text: draft, todo: false, done: false, created: Date.now() },
+			{ id, text: draft, todo: false, done: false, created: Date.now(), folder },
 			...items
 		]);
 		setDraft("");
@@ -345,11 +531,113 @@ export const NotesPanel = memo(function NotesPanel({
 		if (changed) commit(next);
 	};
 
-	const shown = useMemo(() => sections(items, view), [items, view]);
 	const doneCount = items.filter((n) => n.done).length;
 	const counts = {
 		notes: items.filter((n) => !n.todo).length,
 		todos: items.filter((n) => n.todo).length
+	};
+
+	/** An item's line: a to-do's tick or a note's dot, its words (double-click
+	 * to edit a to-do or open a note), and on hover its folder, a note's
+	 * title and delete. */
+	const renderItem = (item: NoteItem, nested: boolean, kind: "notes" | "todos") => {
+		const homes = folders
+			.filter((f) => holds(f, kind))
+			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+		return (
+			<div
+				key={item.id}
+				className={`notes-row${item.done ? " done" : ""}${nested ? " nested" : ""}`}
+				style={{ minHeight: NOTES_ROW_HEIGHT }}
+			>
+				{item.todo ? (
+					<button
+						type="button"
+						className={`notes-check${item.done ? " checked" : ""}`}
+						title={item.done ? "Mark as not done" : "Mark as done"}
+						onClick={() => toggleDone(item)}
+					>
+						{item.done && <Check size={11} strokeWidth={3} />}
+					</button>
+				) : (
+					<span className="notes-dot" />
+				)}
+				{editing === item.id ? (
+					<input
+						className="notes-edit"
+						autoFocus
+						placeholder={editingTitle ? noteTitle(item.text, !!item.md) || "Title" : undefined}
+						value={editText}
+						onChange={(e) => setEditText(e.target.value)}
+						onFocus={() => onPinChange(true)}
+						onBlur={() => finishEdit(true)}
+						onKeyDown={(e) => {
+							e.stopPropagation();
+							if (e.key === "Enter") finishEdit(true);
+							if (e.key === "Escape") finishEdit(false);
+						}}
+					/>
+				) : (
+					<span
+						className="notes-text"
+						title={item.todo ? "Double-click to edit" : "Double-click to open"}
+						onDoubleClick={() => {
+							if (item.todo) {
+								setEditing(item.id);
+								setEditingTitle(false);
+								setEditText(item.text);
+							} else {
+								setOpenNote(item.id);
+							}
+						}}
+					>
+						{(item.todo ? noteTitle(item.text, !!item.md) : noteLabel(item)) || "Empty note"}
+						{!item.todo && !item.title?.trim() && noteHasMore(item.text) && (
+							<span className="notes-more"> …</span>
+						)}
+					</span>
+				)}
+				{editing !== item.id && (homes.length > 0 || item.folder) && (
+					<label className="notes-delete notes-move" title="Move to a folder">
+						<FolderInput size={11} />
+						<select
+							value={item.folder && folders.some((f) => f.id === item.folder) ? item.folder : ""}
+							onChange={(e) => moveTo(item, e.target.value)}
+						>
+							<option value="">In no folder</option>
+							{homes.map((f) => (
+								<option key={f.id} value={f.id}>
+									{f.name}
+									{f.kind === "shared" ? " (shared)" : ""}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
+				{!item.todo && editing !== item.id && (
+					<button
+						type="button"
+						className="notes-delete"
+						title="Give the note a title"
+						onClick={() => {
+							setEditing(item.id);
+							setEditingTitle(true);
+							setEditText(item.title ?? "");
+						}}
+					>
+						<Pencil size={11} />
+					</button>
+				)}
+				<button
+					type="button"
+					className="notes-delete"
+					title="Delete"
+					onClick={() => onChange(items.filter((n) => n.id !== item.id))}
+				>
+					<X size={12} />
+				</button>
+			</div>
+		);
 	};
 
 	const note = openNote ? items.find((n) => n.id === openNote) : undefined;
@@ -360,6 +648,7 @@ export const NotesPanel = memo(function NotesPanel({
 			<NoteEditor
 				key={note.id}
 				note={note}
+				active={active}
 				onPinChange={onPinChange}
 				onSave={(text, sync) => saveFromEditor(note.id, text, sync)}
 				onTitle={(title) =>
@@ -390,6 +679,53 @@ export const NotesPanel = memo(function NotesPanel({
 
 	return (
 		<div className="notes-panel" onClick={(e) => e.stopPropagation()}>
+			{folderDraft ? (
+				<div className="notes-input-row">
+					<select
+						className="notes-folder-kind"
+						title="What the folder holds"
+						value={folderDraft.kind}
+						disabled={!!folderDraft.id}
+						onChange={(e) => setFolderDraft({ ...folderDraft, kind: e.target.value as NoteFolder["kind"] })}
+					>
+						<option value="notes">Notes folder</option>
+						<option value="todos">To-Do folder</option>
+						<option value="shared">Shared (both)</option>
+					</select>
+					<input
+						className="notes-input"
+						autoFocus
+						placeholder={folderDraft.id ? "Folder's new name" : "Folder name, e.g. a project"}
+						value={folderDraft.name}
+						spellCheck={false}
+						onChange={(e) => setFolderDraft({ ...folderDraft, name: e.target.value })}
+						onFocus={() => onPinChange(true)}
+						onBlur={() => onPinChange(false)}
+						onKeyDown={(e) => {
+							e.stopPropagation();
+							if (e.key === "Enter") saveFolderDraft();
+							if (e.key === "Escape") {
+								setFolderDraft(null);
+								onPinChange(false);
+							}
+						}}
+					/>
+					<button type="button" className="notes-kind" title="Save the folder (Enter)" onClick={saveFolderDraft}>
+						<Check size={14} />
+					</button>
+					<button
+						type="button"
+						className="notes-kind"
+						title="Cancel (Esc)"
+						onClick={() => {
+							setFolderDraft(null);
+							onPinChange(false);
+						}}
+					>
+						<X size={14} />
+					</button>
+				</div>
+			) : (
 			<div className="notes-input-row">
 				<button
 					type="button"
@@ -434,6 +770,7 @@ export const NotesPanel = memo(function NotesPanel({
 					</button>
 				)}
 			</div>
+			)}
 
 			<div className="notes-toolbar">
 				<div className="notes-views" role="tablist">
@@ -456,114 +793,135 @@ export const NotesPanel = memo(function NotesPanel({
 						</button>
 					))}
 				</div>
-				<button
-					type="button"
-					className="notes-sort"
-					title="Change the order"
-					onClick={nextSort}
-				>
-					<ArrowDownUp size={11} />
-					{SORT_LABELS[sort]}
-				</button>
+				<div className="notes-tools-right">
+					<label
+						className={`notes-folder-filter${folderFilter ? " active" : ""}`}
+						title="Show a folder (or all)"
+					>
+						<Folder size={11} />
+						<span>
+							{pickedFolder ? pickedFolder.name : folderFilter === "none" ? "No folder" : "All folders"}
+						</span>
+						<select
+							value={pickedFolder || folderFilter === "none" ? folderFilter : ""}
+							onChange={(e) => {
+								if (e.target.value === "+") {
+									setFolderDraft({
+										name: "",
+										kind: view === "notes" ? "notes" : view === "todos" ? "todos" : "shared"
+									});
+									return;
+								}
+								setFolderFilter(e.target.value);
+							}}
+						>
+							<option value="">All folders</option>
+							<option value="none">In no folder</option>
+							{(["shared", "notes", "todos"] as const).map((kind) => {
+								const mine = folders
+									.filter((f) => f.kind === kind)
+									.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+								return mine.length ? (
+									<optgroup key={kind} label={kind === "shared" ? "Shared" : `${FOLDER_KIND_LABEL[kind]} folders`}>
+										{mine.map((f) => (
+											<option key={f.id} value={f.id}>
+												{f.name} ({items.filter((n) => n.folder === f.id).length})
+											</option>
+										))}
+									</optgroup>
+								) : null;
+							})}
+							<option value="+">+ New folder…</option>
+						</select>
+					</label>
+					<button
+						type="button"
+						className="notes-sort notes-sort--icon"
+						title="New folder"
+						onClick={() =>
+							setFolderDraft({
+								name: "",
+								kind: view === "notes" ? "notes" : view === "todos" ? "todos" : "shared"
+							})
+						}
+					>
+						<FolderPlus size={12} />
+					</button>
+					<button
+						type="button"
+						className="notes-sort"
+						title={`Order: ${SORT_LABELS[sort]} first (click to change)`}
+						onClick={nextSort}
+					>
+						<ArrowDownUp size={11} />
+						{SORT_LABELS[sort]}
+					</button>
+				</div>
 			</div>
 
-			{shown.every((s) => s.items.length === 0) ? (
+			{list.every((section) => section.lines.length === 0) ? (
 				<div className="notes-empty">
-					{view === "todos"
-						? "No to-dos. Type above and press Enter"
-						: view === "notes"
-							? "No notes. Type above and press Enter"
-							: "Nothing here yet. Type above and press Enter"}
+					{pickedFolder
+						? `${pickedFolder.name} is empty. Type above and press Enter`
+						: view === "todos"
+							? "No to-dos. Type above and press Enter"
+							: view === "notes"
+								? "No notes. Type above and press Enter"
+								: "Nothing here yet. Type above and press Enter"}
 				</div>
 			) : (
 				<div className="notes-list" style={{ maxHeight: LIST_MAX_HEIGHT }}>
-					{shown.map((section) => (
+					{list.map((section) => (
 						<div key={section.kind} className="notes-section">
 							{view === "all" && (
 								<div className="notes-section-title" style={{ height: HEADER_HEIGHT }}>
 									{section.kind === "notes" ? "Notes" : "To-Do"}
-									<span>{section.items.length}</span>
+									<span>{section.count}</span>
 								</div>
 							)}
-							{sorted(section.items, sort, section.kind).map((item) => (
-								<div
-									key={item.id}
-									className={`notes-row${item.done ? " done" : ""}`}
-									style={{ minHeight: NOTES_ROW_HEIGHT }}
-								>
-									{item.todo ? (
-										<button
-											type="button"
-											className={`notes-check${item.done ? " checked" : ""}`}
-											title={item.done ? "Mark as not done" : "Mark as done"}
-											onClick={() => toggleDone(item)}
-										>
-											{item.done && <Check size={11} strokeWidth={3} />}
-										</button>
-									) : (
-										<span className="notes-dot" />
-									)}
-									{editing === item.id ? (
-										<input
-											className="notes-edit"
-											autoFocus
-											placeholder={
-												editingTitle ? noteTitle(item.text, !!item.md) || "Title" : undefined
-											}
-											value={editText}
-											onChange={(e) => setEditText(e.target.value)}
-											onFocus={() => onPinChange(true)}
-											onBlur={() => finishEdit(true)}
-											onKeyDown={(e) => {
-												e.stopPropagation();
-												if (e.key === "Enter") finishEdit(true);
-												if (e.key === "Escape") finishEdit(false);
-											}}
-										/>
-									) : (
-										<span
-											className="notes-text"
-											title={item.todo ? "Double-click to edit" : "Double-click to open"}
-											onDoubleClick={() => {
-												if (item.todo) {
-													setEditing(item.id);
-													setEditingTitle(false);
-													setEditText(item.text);
-												} else {
-													setOpenNote(item.id);
-												}
-											}}
-										>
-											{(item.todo ? noteTitle(item.text, !!item.md) : noteLabel(item)) || "Empty note"}
-											{!item.todo && !item.title?.trim() && noteHasMore(item.text) && (
-												<span className="notes-more"> …</span>
-											)}
+							{section.lines.map((line) =>
+								line.type === "folder" ? (
+									<div
+										key={`${section.kind}:${line.folder.id}`}
+										className={`notes-row notes-folder${line.open ? " open" : ""}`}
+										style={{ minHeight: NOTES_ROW_HEIGHT }}
+										onClick={() => toggleFolder(`${section.kind}:${line.folder.id}`)}
+										title={line.open ? "Close the folder" : "Open the folder"}
+									>
+										<ChevronRight size={12} className="notes-folder-chevron" />
+										<Folder size={13} className={`notes-folder-icon notes-folder-icon--${line.folder.kind}`} />
+										<span className="notes-text">
+											{line.folder.name}
+											{line.folder.kind === "shared" && <span className="notes-folder-tag">Shared</span>}
 										</span>
-									)}
-									{!item.todo && editing !== item.id && (
+										<span className="notes-folder-count">{line.count}</span>
 										<button
 											type="button"
 											className="notes-delete"
-											title="Give the note a title"
-											onClick={() => {
-												setEditing(item.id);
-												setEditingTitle(true);
-												setEditText(item.title ?? "");
+											title="Rename the folder"
+											onClick={(e) => {
+												e.stopPropagation();
+												setFolderDraft({ id: line.folder.id, name: line.folder.name, kind: line.folder.kind });
 											}}
 										>
 											<Pencil size={11} />
 										</button>
-									)}
-									<button
-										type="button"
-										className="notes-delete"
-										title="Delete"
-										onClick={() => onChange(items.filter((n) => n.id !== item.id))}
-									>
-										<X size={12} />
-									</button>
-								</div>
-							))}
+										<button
+											type="button"
+											className="notes-delete"
+											title="Delete the folder (what is in it stays, in no folder)"
+											onClick={(e) => {
+												e.stopPropagation();
+												deleteFolder(line.folder);
+											}}
+										>
+											<X size={12} />
+										</button>
+									</div>
+								) : (
+									renderItem(line.item, line.nested, section.kind)
+								)
+							)}
 						</div>
 					))}
 				</div>

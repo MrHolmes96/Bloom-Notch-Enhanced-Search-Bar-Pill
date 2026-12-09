@@ -1,0 +1,218 @@
+/* The weather page in the notch, below its 36 px top strip. */
+.weather-panel {
+	position: absolute;
+	top: 36px;
+	left: 0;
+	right: 0;
+	box-sizing: border-box;
+	padding: 6px 14px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	color: var(--bloom-text, #fff);
+	font-size: 12px;
+}
+
+.weather-empty {
+	padding: 14px 4px;
+	text-align: center;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.6));
+}
+
+.weather-now {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.weather-now-icon {
+	flex: none;
+	opacity: 0.95;
+}
+
+.weather-now-main {
+	flex: 1;
+	min-width: 0;
+}
+
+.weather-now-temp {
+	font-size: 26px;
+	font-weight: 600;
+	line-height: 1.05;
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-now-cond {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.65));
+}
+
+.weather-now-range {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 2px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.65));
+}
+
+.weather-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	font-size: 11px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.weather-facts span {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-label {
+	margin-top: 2px;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+}
+
+.weather-hours {
+	display: flex;
+	gap: 2px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+	margin: 0 -4px;
+	padding: 0 4px;
+}
+
+.weather-hours::-webkit-scrollbar {
+	display: none;
+}
+
+.weather-hour {
+	flex: none;
+	width: 40px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 0;
+	border-radius: 9px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
+}
+
+.weather-hour-time {
+	font-size: 10.5px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.6));
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-hour-temp {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-hour-rain,
+.weather-day-rain {
+	min-height: 12px;
+	font-size: 9.5px;
+	color: rgba(147, 197, 253, 0.7);
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-hour-rain.wet,
+.weather-day-rain.wet {
+	color: #93c5fd;
+	font-weight: 600;
+}
+
+.weather-days-toggle {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 22px;
+	padding: 0 10px;
+	border: none;
+	border-radius: 999px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.07));
+	color: var(--bloom-text, #fff);
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.weather-days-toggle:hover {
+	background: var(--bloom-border, rgba(255, 255, 255, 0.14));
+}
+
+.weather-days-toggle svg {
+	transition: transform 0.18s ease;
+}
+
+.weather-days-toggle svg.up {
+	transform: rotate(180deg);
+}
+
+.weather-days {
+	display: flex;
+	flex-direction: column;
+	max-height: 232px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+.weather-day {
+	display: grid;
+	grid-template-columns: 1fr 18px 30px 30px 80px 30px;
+	align-items: center;
+	gap: 6px;
+	min-height: 29px;
+	padding: 0 2px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.weather-day:last-child {
+	border-bottom: none;
+}
+
+.weather-day-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.weather-day-min {
+	text-align: right;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.55));
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-day-max {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.weather-day-bar {
+	position: relative;
+	height: 4px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.weather-day-bar span {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	border-radius: 999px;
+	background: linear-gradient(90deg, #60a5fa, #fbbf24);
+}
