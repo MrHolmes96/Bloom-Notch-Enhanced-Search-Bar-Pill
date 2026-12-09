@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { Calendar, Gauge, GripVertical, Inbox, LayoutGrid, ListTodo, PanelTop, Zap } from "lucide-react";
+import { Bold, Calendar, Gauge, GripVertical, Inbox, LayoutGrid, ListTodo, PanelTop, Zap } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { useStoredFlag, useStoredString } from "./useStoredSetting";
 import {
@@ -89,6 +89,8 @@ export function NotchPagesSettings() {
 	const [order, setOrder] = useState<NotchPageId[]>(() => parsePageOrder(savedOrder));
 	useEffect(() => setOrder(parsePageOrder(savedOrder)), [savedOrder]);
 
+	// Notes: a new line keeps the formatting it was written in (NoteEditor.tsx).
+	const [keepMarks, setKeepMarks] = useStoredFlag("bloom-notes-keep-formatting", false);
 	const flags: Record<NotchPageId, [boolean, ((next: boolean) => void) | null]> = {
 		calendar: useStoredFlag("bloom-calendar-enabled", true),
 		"command-center": [true, null],
@@ -169,6 +171,25 @@ export function NotchPagesSettings() {
 								</option>
 							))}
 					</select>
+				</SettingRow>
+			</div>
+
+			<div className="setting-group-label">Notes</div>
+			<div className="setting-group">
+				<SettingRow
+					icon={Bold}
+					label="New Lines Keep Formatting"
+					desc={
+						keepMarks
+							? "A new line goes on in the bold, italic, underline or strikethrough you were writing in"
+							: "A new line starts plain (turn one back on with its button or Ctrl+B, I, U)"
+					}
+					divider={false}
+				>
+					<label className="toggle-switch">
+						<input type="checkbox" checked={keepMarks} onChange={(e) => setKeepMarks(e.target.checked)} />
+						<span className="slider"></span>
+					</label>
 				</SettingRow>
 			</div>
 		</>

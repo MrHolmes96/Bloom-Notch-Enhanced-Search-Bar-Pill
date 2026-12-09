@@ -77,7 +77,8 @@ interface NoteEditorProps {
 /**
  * A new line starts without the bold, italic, underline or strikethrough of
  * the line before (Enter would carry them on, and they could only be turned
- * off after typing). Turning one on in an empty line still works: that
+ * off after typing), unless Settings > Notch > Pages > New Lines Keep
+ * Formatting is on. Turning one on in an empty line still works: that
  * changes no text, so it is left alone.
  */
 const FreshLine = Extension.create({
@@ -87,6 +88,7 @@ const FreshLine = Extension.create({
 			new Plugin({
 				appendTransaction(transactions, _old, state) {
 					if (!transactions.some((t) => t.docChanged)) return null;
+					if (localStorage.getItem("bloom-notes-keep-formatting") === "true") return null;
 					const { selection } = state;
 					if (!selection.empty || selection.$from.parent.content.size !== 0) return null;
 					if (!state.storedMarks?.length) return null;

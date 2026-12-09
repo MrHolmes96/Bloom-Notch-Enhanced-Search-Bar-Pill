@@ -177,9 +177,13 @@ export const readNotesView = (value: unknown): NotesView =>
 const readNotesSort = (value: unknown): NotesSort =>
 	value === "oldest" || value === "az" || value === "za" ? value : "newest";
 
+/** The note open as a full page, kept until "Back" (or it is deleted), so
+ * the notch comes back to it: after closing, a restart, another page. */
+const OPEN_NOTE_KEY = "bloom-notch-notes-open";
+
 export const initialNotesLayout = (): NotesLayout => ({
 	view: readNotesView(localStorage.getItem(VIEW_KEY)),
-	editorOpen: false
+	editorOpen: !!localStorage.getItem(OPEN_NOTE_KEY)
 });
 
 /** The sections shown for a view, each with its items. */
@@ -314,7 +318,14 @@ export const NotesPanel = memo(function NotesPanel({
 	const [sort, setSortState] = useState<NotesSort>(() =>
 		readNotesSort(localStorage.getItem(SORT_KEY))
 	);
-	const [openNote, setOpenNote] = useState<string | null>(null);
+	const [openNote, setOpenNoteState] = useState<string | null>(() => {
+		const id = localStorage.getItem(OPEN_NOTE_KEY);
+		return id && items.some((n) => n.id === id && !n.todo) ? id : null;
+	});
+	const setOpenNote = (id: string | null) => {
+		setOpenNoteState(id);
+		saveStoredSetting(OPEN_NOTE_KEY, id ?? "");
+	};
 	// Folders: notes', to-dos' and shared ones; the one picked in the filter
 	// ("" all, "none" items in no folder); folders closed in the list.
 	const [folders, setFoldersState] = useState<NoteFolder[]>(() =>
