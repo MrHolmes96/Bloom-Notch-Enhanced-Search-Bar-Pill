@@ -1016,3 +1016,35 @@
 	border-radius: 50%;
 	background: rgba(255, 255, 255, 0.85);
 }
+
+/* Where an item belongs (in the Notes or To-Do list): its folder's colour,
+   picture and name, in the column where folders show their count. */
+.notes-item-tag {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 104px;
+	height: 18px;
+	padding: 0 7px 0 4px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--folder-color) 16%, transparent);
+	color: color-mix(in srgb, var(--folder-color) 78%, white);
+	font-size: 10px;
+	font-weight: 600;
+}
+
+.notes-item-tag > span {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.notes-item-tag .notes-folder-mark {
+	background: none;
+	box-shadow: none;
+}
+
+.notes-item-tag .notes-folder-img {
+	border-radius: 3px;
+}

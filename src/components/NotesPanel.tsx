@@ -240,7 +240,8 @@ function MenuItem({
 
 export const FOLDERS_KEY = "bloom-notch-note-folders";
 const FOLDER_FILTER_KEY = "bloom-notch-notes-folder";
-const COLLAPSED_KEY = "bloom-notch-notes-collapsed";
+/** The folders open in the list (closed until opened). */
+const OPENED_KEY = "bloom-notch-notes-folders-open";
 
 export function parseFolders(raw: unknown): NoteFolder[] {
 	try {
@@ -403,66 +404,74 @@ function sorted(items: NoteItem[], sort: NotesSort, kind: "notes" | "todos") {
 	return list;
 }
 
-/** A line of the list: a folder (with how many it holds here), or an item. */
+/** A line of the list: a folder (with how many it holds), or an item (with
+ * its folder, when the line should show where it belongs). */
 type ListLine =
 	| { type: "folder"; folder: NoteFolder; count: number; open: boolean }
-	| { type: "item"; item: NoteItem; nested: boolean };
+	| { type: "item"; item: NoteItem; nested: boolean; tag?: NoteFolder };
+
+type ListSection = { key: "folders" | "notes" | "todos"; lines: ListLine[]; count: number };
 
 /**
- * The list's sections as shown: with no folder picked, each section's
- * folders (that can hold its kind) as lines that open to their items, then
- * the items in no folder; with a folder picked, only its items; with "No
- * folder", only the items in none.
+ * The list as shown.
+ * - All: Folders (each opens to its notes, then its to-dos), then the notes
+ *   in no folder, then the to-dos in no folder; each folder once.
+ * - Notes or To-Do: every note (or to-do) in one list, each in a folder
+ *   tagged with it (its colour, picture and name).
+ * With a folder picked in the filter, only what is in it (in All, as Notes
+ * and To-Do); with "No folder", only what is in none.
  */
 function buildList(
 	items: NoteItem[],
 	folders: NoteFolder[],
 	view: NotesView,
 	filter: string,
-	collapsed: Set<string>,
+	opened: Set<string>,
 	sort: NotesSort
-) {
-	const known = new Set(folders.map((f) => f.id));
-	const folderOf = (n: NoteItem) => (n.folder && known.has(n.folder) ? n.folder : "");
-	const picked = folders.find((f) => f.id === filter);
-	const out: { kind: "notes" | "todos"; lines: ListLine[]; count: number }[] = [];
-	for (const kind of ["notes", "todos"] as const) {
-		if (view === "notes" && kind === "todos") continue;
-		if (view === "todos" && kind === "notes") continue;
-		if (picked && !holds(picked, kind)) continue;
-		const ofKind = items.filter((n) => (kind === "todos") === n.todo);
+): ListSection[] {
+	const byId = new Map(folders.map((f) => [f.id, f]));
+	const folderOf = (n: NoteItem) => (n.folder ? byId.get(n.folder) : undefined);
+	const picked = byId.get(filter);
+	const inView = (n: NoteItem) => {
+		if (picked) return folderOf(n) === picked;
+		if (filter === "none") return !folderOf(n);
+		return true;
+	};
+	const notes = sorted(items.filter((n) => !n.todo && inView(n)), sort, "notes");
+	const todos = sorted(items.filter((n) => n.todo && inView(n)), sort, "todos");
+	const plain = (list: NoteItem[], tagged: boolean): ListLine[] =>
+		list.map((item) => ({ type: "item", item, nested: false, tag: tagged ? folderOf(item) : undefined }));
+
+	if (view !== "all") {
+		const list = view === "notes" ? notes : todos;
+		// Tags only where they tell something (not inside a picked folder).
+		return [{ key: view, lines: plain(list, !picked), count: list.length }];
+	}
+
+	const out: ListSection[] = [];
+	if (!picked && filter !== "none" && folders.length > 0) {
 		const lines: ListLine[] = [];
-		let count = 0;
-		if (picked) {
-			for (const item of sorted(ofKind.filter((n) => folderOf(n) === picked.id), sort, kind)) {
-				lines.push({ type: "item", item, nested: false });
-				count++;
-			}
-		} else {
-			if (filter !== "none") {
-				const mine = folders
-					.filter((f) => holds(f, kind))
-					.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-				for (const folder of mine) {
-					const inside = ofKind.filter((n) => folderOf(n) === folder.id);
-					const open = !collapsed.has(`${kind}:${folder.id}`);
-					lines.push({ type: "folder", folder, count: inside.length, open });
-					count += inside.length;
-					if (open) {
-						for (const item of sorted(inside, sort, kind)) lines.push({ type: "item", item, nested: true });
-					}
-				}
-			}
-			for (const item of sorted(ofKind.filter((n) => !folderOf(n)), sort, kind)) {
-				lines.push({ type: "item", item, nested: false });
-				count++;
+		const mine = [...folders].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+		for (const folder of mine) {
+			const inNotes = notes.filter((n) => folderOf(n) === folder);
+			const inTodos = todos.filter((n) => folderOf(n) === folder);
+			const open = opened.has(folder.id);
+			lines.push({ type: "folder", folder, count: inNotes.length + inTodos.length, open });
+			if (open) {
+				for (const item of [...inNotes, ...inTodos]) lines.push({ type: "item", item, nested: true });
 			}
 		}
-		out.push({ kind, lines, count });
+		out.push({ key: "folders", lines, count: folders.length });
 	}
-	// In "All", a section with nothing in it isn't shown.
-	return view === "all" ? out.filter((s) => s.lines.length > 0) : out;
+	const loose = (list: NoteItem[]) => (picked ? list : list.filter((n) => !folderOf(n)));
+	const looseNotes = loose(notes);
+	const looseTodos = loose(todos);
+	if (looseNotes.length) out.push({ key: "notes", lines: plain(looseNotes, false), count: looseNotes.length });
+	if (looseTodos.length) out.push({ key: "todos", lines: plain(looseTodos, false), count: looseTodos.length });
+	return out;
 }
+
+const SECTION_TITLE: Record<ListSection["key"], string> = { folders: "Folders", notes: "Notes", todos: "To-Do" };
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -513,9 +522,9 @@ export const NotesPanel = memo(function NotesPanel({
 	const [folderFilter, setFolderFilterState] = useState(
 		() => localStorage.getItem(FOLDER_FILTER_KEY) ?? ""
 	);
-	const [collapsed, setCollapsedState] = useState<Set<string>>(() => {
+	const [opened, setOpenedState] = useState<Set<string>>(() => {
 		try {
-			return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]"));
+			return new Set(JSON.parse(localStorage.getItem(OPENED_KEY) ?? "[]"));
 		} catch {
 			return new Set();
 		}
@@ -590,12 +599,12 @@ export const NotesPanel = memo(function NotesPanel({
 		setFolderFilterState(next);
 		saveStoredSetting(FOLDER_FILTER_KEY, next);
 	};
-	const toggleFolder = (key: string) => {
-		const next = new Set(collapsed);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		setCollapsedState(next);
-		saveStoredSetting(COLLAPSED_KEY, JSON.stringify([...next]));
+	const toggleFolder = (id: string) => {
+		const next = new Set(opened);
+		if (next.has(id)) next.delete(id);
+		else next.add(id);
+		setOpenedState(next);
+		saveStoredSetting(OPENED_KEY, JSON.stringify([...next]));
 	};
 	// A folder deleted elsewhere: the filter goes back to all.
 	const pickedFolder = folders.find((f) => f.id === folderFilter);
@@ -643,8 +652,8 @@ export const NotesPanel = memo(function NotesPanel({
 	}, []);
 
 	const list = useMemo(
-		() => buildList(items, folders, view, folderFilter, collapsed, sort),
-		[items, folders, view, folderFilter, collapsed, sort]
+		() => buildList(items, folders, view, folderFilter, opened, sort),
+		[items, folders, view, folderFilter, opened, sort]
 	);
 	const listRows = list.reduce((sum, section) => sum + section.lines.length, 0);
 	const listHeaders = view === "all" ? list.length : 0;
@@ -789,7 +798,8 @@ export const NotesPanel = memo(function NotesPanel({
 	/** An item's line: a to-do's tick or a note's dot, its words (double-click
 	 * to edit a to-do or open a note), and on hover its folder, a note's
 	 * title and delete. */
-	const renderItem = (item: NoteItem, nested: boolean, kind: "notes" | "todos") => {
+	const renderItem = (item: NoteItem, nested: boolean, tag?: NoteFolder) => {
+		const kind = item.todo ? "todos" : "notes";
 		const homes = folders
 			.filter((f) => holds(f, kind))
 			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
@@ -844,6 +854,16 @@ export const NotesPanel = memo(function NotesPanel({
 						{!item.todo && !item.title?.trim() && noteHasMore(item.text) && (
 							<span className="notes-more"> …</span>
 						)}
+					</span>
+				)}
+				{tag && editing !== item.id && (
+					<span
+						className="notes-item-tag"
+						title={`In ${tag.name}`}
+						style={{ ["--folder-color" as string]: folderColor(tag) }}
+					>
+						<FolderMark folder={tag} size={12} />
+						<span>{tag.name}</span>
 					</span>
 				)}
 				{editing !== item.id && (homes.length > 0 || item.folder) && (
@@ -1280,20 +1300,20 @@ export const NotesPanel = memo(function NotesPanel({
 			) : (
 				<div className="notes-list" style={{ maxHeight: LIST_MAX_HEIGHT }} onScroll={() => menu && setMenu(null)}>
 					{list.map((section) => (
-						<div key={section.kind} className="notes-section">
+						<div key={section.key} className="notes-section">
 							{view === "all" && (
 								<div className="notes-section-title" style={{ height: HEADER_HEIGHT }}>
-									{section.kind === "notes" ? "Notes" : "To-Do"}
+									{SECTION_TITLE[section.key]}
 									<span>{section.count}</span>
 								</div>
 							)}
 							{section.lines.map((line) =>
 								line.type === "folder" ? (
 									<div
-										key={`${section.kind}:${line.folder.id}`}
+										key={`folder:${line.folder.id}`}
 										className={`notes-row notes-folder${line.open ? " open" : ""}`}
 										style={{ minHeight: NOTES_ROW_HEIGHT }}
-										onClick={() => toggleFolder(`${section.kind}:${line.folder.id}`)}
+										onClick={() => toggleFolder(line.folder.id)}
 										title={line.open ? "Close the folder" : "Open the folder"}
 									>
 										<ChevronRight size={12} className="notes-folder-chevron" />
@@ -1349,7 +1369,7 @@ export const NotesPanel = memo(function NotesPanel({
 										</button>
 									</div>
 								) : (
-									renderItem(line.item, line.nested, section.kind)
+									renderItem(line.item, line.nested, line.tag)
 								)
 							)}
 						</div>
