@@ -5,10 +5,10 @@
 	left: 0;
 	right: 0;
 	box-sizing: border-box;
-	padding: 6px 14px 12px;
+	padding: 6px 14px 14px;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 12px;
 	color: var(--bloom-text, #fff);
 	font-size: 12px;
 }
@@ -59,23 +59,69 @@
 	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.65));
 }
 
+/* Feels like, humidity, wind and daylight: four tiles of their own. */
 .weather-facts {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 12px;
-	font-size: 11px;
-	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 6px;
 }
 
-.weather-facts span {
+.weather-fact {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+	padding: 7px 9px 8px;
+	border-radius: 11px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
+}
+
+.weather-fact-label {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: 10px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.5));
+}
+
+.weather-fact-label svg {
+	flex: none;
+}
+
+.weather-fact-value {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.15;
 	font-variant-numeric: tabular-nums;
 }
 
+.weather-fact-value small {
+	font-size: 10px;
+	font-weight: 500;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.55));
+}
+
+.weather-fact-sun small {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	margin-top: 1px;
+}
+
+/* Today hour by hour, and the days ahead: each its own section. */
+.weather-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
 .weather-label {
-	margin-top: 2px;
+	padding-left: 2px;
 	font-size: 10px;
 	font-weight: 600;
 	letter-spacing: 0.4px;
@@ -83,14 +129,16 @@
 	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
 }
 
+/* The hours sit in one card; the current hour is lifted a little. */
 .weather-hours {
 	display: flex;
-	gap: 2px;
+	gap: 0;
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
-	margin: 0 -4px;
-	padding: 0 4px;
+	padding: 4px;
+	border-radius: 12px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
 }
 
 .weather-hours::-webkit-scrollbar {
@@ -99,14 +147,17 @@
 
 .weather-hour {
 	flex: none;
-	width: 40px;
+	width: 42px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	gap: 4px;
-	padding: 6px 0;
+	padding: 6px 0 4px;
 	border-radius: 9px;
-	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
+}
+
+.weather-hour.now {
+	background: rgba(255, 255, 255, 0.07);
 }
 
 .weather-hour-time {
@@ -168,7 +219,12 @@
 	flex-direction: column;
 	max-height: 232px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 2px 10px;
+	border-radius: 12px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
 	scrollbar-width: thin;
+	scrollbar-color: var(--bloom-scrollbar-thumb, rgba(255, 255, 255, 0.15)) transparent;
 }
 
 .weather-day {
@@ -178,7 +234,7 @@
 	gap: 6px;
 	min-height: 29px;
 	padding: 0 2px;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .weather-day:last-child {

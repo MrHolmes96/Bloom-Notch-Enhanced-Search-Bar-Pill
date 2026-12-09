@@ -506,8 +506,14 @@ body {
 	cursor: default;
 }
 
-.menu-item.menu-item--stepper:hover {
+.menu-item.menu-item--stepper:hover,
+.menu-item.has-submenu .submenu .menu-item.menu-item--stepper:hover {
 	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.08));
+}
+
+/* In Bloom Options, the submenu is wide enough for the stepper. */
+.submenu .menu-item--stepper {
+	white-space: nowrap;
 }
 
 .menu-stepper {

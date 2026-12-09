@@ -107,47 +107,69 @@ export function WeatherPanel({
 				)}
 			</div>
 			<div className="weather-facts">
-				<span title="Feels like">
-					<Thermometer size={11} /> Feels {forecast.now.feels}°
-				</span>
-				<span title="Humidity">
-					<Droplets size={11} /> {forecast.now.humidity}%
-				</span>
-				<span title={`Wind (gusts ${forecast.now.gusts} ${forecast.windUnit})`}>
-					<Wind size={11} /> {forecast.now.wind} {forecast.windUnit}
-				</span>
-				{today && (
-					<span title="Sunrise and sunset">
-						<Sunrise size={11} /> {clockOf(today.sunrise, h24)}
-						<Sunset size={11} /> {clockOf(today.sunset, h24)}
+				<div className="weather-fact">
+					<span className="weather-fact-label">
+						<Thermometer size={11} /> Feels like
 					</span>
+					<span className="weather-fact-value">{forecast.now.feels}°</span>
+				</div>
+				<div className="weather-fact">
+					<span className="weather-fact-label">
+						<Droplets size={11} /> Humidity
+					</span>
+					<span className="weather-fact-value">{forecast.now.humidity}%</span>
+				</div>
+				<div className="weather-fact" title={`Gusts up to ${forecast.now.gusts} ${forecast.windUnit}`}>
+					<span className="weather-fact-label">
+						<Wind size={11} /> Wind
+					</span>
+					<span className="weather-fact-value">
+						{forecast.now.wind}
+						<small> {forecast.windUnit}</small>
+					</span>
+				</div>
+				{today && (
+					<div className="weather-fact" title={`Sunrise ${clockOf(today.sunrise, h24)} · sunset ${clockOf(today.sunset, h24)}`}>
+						<span className="weather-fact-label">
+							<Sunrise size={11} /> Daylight
+						</span>
+						<span className="weather-fact-value weather-fact-sun">
+							{clockOf(today.sunrise, h24)}
+							<small>
+								<Sunset size={10} /> {clockOf(today.sunset, h24)}
+							</small>
+						</span>
+					</div>
 				)}
 			</div>
 
-			<div className="weather-label">Today, hour by hour</div>
-			<div
-				className="weather-hours weather-scroll"
-				onWheel={(e) => {
-					// The wheel scrolls the hours sideways.
-					const el = e.currentTarget;
-					if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
-				}}
-			>
-				{forecast.hours.map((hour, i) => {
-					const Icon = iconOf(hour.code, hour.isDay);
-					return (
-						<div className="weather-hour" key={hour.time} title={conditionOf(hour.code)}>
-							<span className="weather-hour-time">{i === 0 ? "Now" : hourLabel(hour.time, h24)}</span>
-							<Icon size={15} strokeWidth={1.9} />
-							<span className="weather-hour-temp">{hour.temp}°</span>
-							<span className={`weather-hour-rain${hour.rain >= 30 ? " wet" : ""}`}>
-								{hour.rain > 0 ? `${hour.rain}%` : ""}
-							</span>
-						</div>
-					);
-				})}
+			<div className="weather-section">
+				<div className="weather-label">Today, hour by hour</div>
+				<div
+					className="weather-hours weather-scroll"
+					onWheel={(e) => {
+						// The wheel scrolls the hours sideways.
+						const el = e.currentTarget;
+						if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
+					}}
+				>
+					{forecast.hours.map((hour, i) => {
+						const Icon = iconOf(hour.code, hour.isDay);
+						return (
+							<div className={`weather-hour${i === 0 ? " now" : ""}`} key={hour.time} title={conditionOf(hour.code)}>
+								<span className="weather-hour-time">{i === 0 ? "Now" : hourLabel(hour.time, h24)}</span>
+								<Icon size={15} strokeWidth={1.9} />
+								<span className="weather-hour-temp">{hour.temp}°</span>
+								<span className={`weather-hour-rain${hour.rain >= 30 ? " wet" : ""}`}>
+									{hour.rain > 0 ? `${hour.rain}%` : ""}
+								</span>
+							</div>
+						);
+					})}
+				</div>
 			</div>
 
+			<div className="weather-section">
 			<button
 				type="button"
 				className="weather-days-toggle"
@@ -179,6 +201,7 @@ export function WeatherPanel({
 					})}
 				</div>
 			)}
+			</div>
 		</div>
 	);
 }
