@@ -777,33 +777,36 @@
 	flex: none;
 }
 
-/* The native list sits over the chip, unseen, so a click opens it. */
-.notes-folder-filter select,
-.notes-move select {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	opacity: 0;
-	cursor: pointer;
+.notes-folder-filter {
+	border: none;
+	background: transparent;
+	font: inherit;
+	font-size: 10.5px;
 }
 
-.notes-folder-filter select option,
-.notes-folder-filter select optgroup,
-.notes-move select option,
-.notes-folder-kind option {
-	background: #1f1f23;
-	color: #fff;
+.notes-folder-filter:focus-visible,
+.notes-folder-kind:focus-visible,
+.notes-move:focus-visible {
+	outline: none;
 }
 
-.notes-move {
-	position: relative;
+.notes-folder-filter-caret {
+	opacity: 0.6;
+}
+
+.notes-move.open,
+.notes-row .notes-delete.open {
+	opacity: 1;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.1));
 }
 
 .notes-folder-kind {
 	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 	height: 26px;
-	padding: 0 6px;
+	padding: 0 8px;
 	border: none;
 	border-radius: 8px;
 	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.06));
@@ -834,25 +837,31 @@
 	transform: rotate(90deg);
 }
 
-.notes-folder-icon {
+/* A folder's mark: the folder icon on a tile tinted in its colour, or its
+   own picture. */
+.notes-folder-mark {
 	flex: none;
-	color: #fbbf24;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 6px;
+	color: var(--folder-color);
+	background: color-mix(in srgb, var(--folder-color) 18%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--folder-color) 22%, transparent);
 }
 
-.notes-folder-icon--todos {
-	color: #60a5fa;
-}
-
-.notes-folder-icon--shared {
-	color: #a78bfa;
+.notes-folder-img {
+	flex: none;
+	border-radius: 6px;
+	object-fit: cover;
 }
 
 .notes-folder-tag {
 	margin-left: 6px;
-	padding: 0 5px;
-	border-radius: 4px;
-	background: rgba(167, 139, 250, 0.18);
-	color: #c4b5fd;
+	padding: 0 6px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--folder-color, #a78bfa) 18%, transparent);
+	color: color-mix(in srgb, var(--folder-color, #a78bfa) 75%, white);
 	font-size: 9.5px;
 	font-weight: 600;
 	vertical-align: 1px;
@@ -868,4 +877,142 @@
 /* An item inside an open folder. */
 .notes-row.nested {
 	padding-left: 24px;
+}
+
+/* A menu inside the notes page (moving an item, the folder filter, a
+   folder's colour and picture): it stays in the notch. */
+.notes-menu {
+	position: absolute;
+	z-index: 30;
+	box-sizing: border-box;
+	padding: 4px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-radius: 12px;
+	/* The notch's own colour, a shade lifted, over a blur of what is behind,
+	   so the list under it doesn't show through. */
+	background:
+		linear-gradient(var(--bloom-group-bg, rgba(255, 255, 255, 0.06)), var(--bloom-group-bg, rgba(255, 255, 255, 0.06))),
+		var(--bloom-bg-expanded, rgba(20, 20, 23, 0.98));
+	backdrop-filter: blur(28px) saturate(1.3);
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.1));
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+	scrollbar-width: thin;
+	scrollbar-color: var(--bloom-scrollbar-thumb, rgba(255, 255, 255, 0.15)) transparent;
+}
+
+.notes-menu-heading {
+	padding: 6px 8px 3px;
+	font-size: 9.5px;
+	font-weight: 600;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+}
+
+.notes-menu-divider {
+	height: 1px;
+	margin: 4px 6px;
+	background: var(--bloom-border, rgba(255, 255, 255, 0.08));
+}
+
+.notes-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 28px;
+	padding: 0 8px;
+	border: none;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--bloom-text, white);
+	font: inherit;
+	font-size: 11.5px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.notes-menu-item:hover {
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.08));
+}
+
+.notes-menu-item.checked {
+	background: color-mix(in srgb, var(--windows-accent, #3b82f6) 22%, transparent);
+}
+
+.notes-menu-icon {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+}
+
+.notes-menu-dim {
+	opacity: 0.5;
+}
+
+.notes-menu-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.notes-menu-hint {
+	flex: none;
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+}
+
+.notes-menu-check {
+	flex: none;
+	color: var(--windows-accent, #3b82f6);
+}
+
+/* A folder's colours: Default (by kind), the Windows accent, then the rest. */
+.notes-swatches {
+	display: grid;
+	grid-template-columns: repeat(6, 1fr);
+	gap: 6px;
+	padding: 4px 8px 6px;
+}
+
+.notes-swatch {
+	position: relative;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: var(--swatch);
+	cursor: pointer;
+	transition: transform 0.12s ease;
+}
+
+.notes-swatch:hover {
+	transform: scale(1.12);
+}
+
+.notes-swatch.picked {
+	box-shadow:
+		0 0 0 2px var(--bloom-bg-expanded, #1c1c20),
+		0 0 0 3.5px var(--bloom-text, white);
+}
+
+/* Default: half its kind's colour, struck through. */
+.notes-swatch--auto {
+	background: linear-gradient(135deg, var(--swatch) 50%, rgba(255, 255, 255, 0.15) 50%);
+}
+
+/* The Windows accent: a dot inside, to tell it from the fixed colours. */
+.notes-swatch--accent::after {
+	content: "";
+	position: absolute;
+	inset: 6px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.85);
 }

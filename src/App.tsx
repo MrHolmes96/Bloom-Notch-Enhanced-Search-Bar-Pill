@@ -2179,6 +2179,12 @@ function App() {
 		// scrolls, and reaching its top or bottom doesn't turn the page. The
 		// rest of the notes page (the "Add a to-do" row, the header) still
 		// turns pages, as do the arrows. A list that fits turns pages too.
+		// A menu open in the notes page keeps the wheel to itself, long or not.
+		if (target.closest(".notes-menu-list")) {
+			wheelGestureRef.current.last = performance.now();
+			wheelGestureRef.current.turned = true;
+			return;
+		}
 		const notesList = target.closest(".notes-list, .weather-scroll, .awake-scroll") as HTMLElement | null;
 		const scrollable =
 			notesList &&

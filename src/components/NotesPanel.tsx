@@ -1,13 +1,16 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
 	ArrowDownUp,
 	Check,
+	ChevronDown,
 	ChevronRight,
 	Folder,
 	FolderInput,
 	FolderPlus,
+	ImagePlus,
 	ListTodo,
 	Maximize2,
+	Palette,
 	Pencil,
 	StickyNote,
 	X
@@ -63,6 +66,176 @@ export interface NoteFolder {
 	name: string;
 	kind: "notes" | "todos" | "shared";
 	created: number;
+	/** Its colour: one of FOLDER_COLORS' ids, or "accent" (absent: by kind). */
+	color?: string;
+	/** Its own picture, a small PNG as a data URL (absent: the folder icon). */
+	icon?: string;
+}
+
+/** The colours a folder can have; "accent" follows Windows' accent colour. */
+export const FOLDER_COLORS: { id: string; label: string; value: string }[] = [
+	{ id: "accent", label: "Windows accent", value: "var(--windows-accent, #3b82f6)" },
+	{ id: "red", label: "Red", value: "#f87171" },
+	{ id: "orange", label: "Orange", value: "#fb923c" },
+	{ id: "yellow", label: "Yellow", value: "#fbbf24" },
+	{ id: "green", label: "Green", value: "#4ade80" },
+	{ id: "teal", label: "Teal", value: "#2dd4bf" },
+	{ id: "sky", label: "Sky", value: "#38bdf8" },
+	{ id: "blue", label: "Blue", value: "#60a5fa" },
+	{ id: "violet", label: "Violet", value: "#a78bfa" },
+	{ id: "pink", label: "Pink", value: "#f472b6" },
+	{ id: "grey", label: "Grey", value: "#a1a1aa" }
+];
+const KIND_COLOR: Record<NoteFolder["kind"], string> = { notes: "#fbbf24", todos: "#60a5fa", shared: "#a78bfa" };
+export const folderColor = (folder: NoteFolder) =>
+	FOLDER_COLORS.find((c) => c.id === folder.color)?.value ?? KIND_COLOR[folder.kind];
+
+/** A folder's mark: its picture, or the folder icon on a tile in its colour. */
+function FolderMark({ folder, size = 18 }: { folder: NoteFolder; size?: number }) {
+	if (folder.icon) {
+		return <img className="notes-folder-img" src={folder.icon} alt="" style={{ width: size, height: size }} draggable={false} />;
+	}
+	return (
+		<span
+			className="notes-folder-mark"
+			style={{ width: size, height: size, ["--folder-color" as string]: folderColor(folder) }}
+		>
+			<Folder size={Math.round(size * 0.62)} strokeWidth={2.2} fill="currentColor" fillOpacity={0.28} />
+		</span>
+	);
+}
+
+/** A picture made into a 64 px square PNG (cropped to fill), small enough to
+ * keep with the folders. */
+const squareIcon = (file: File) =>
+	new Promise<string>((resolve, reject) => {
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.onload = () => {
+			const side = 64;
+			const canvas = document.createElement("canvas");
+			canvas.width = side;
+			canvas.height = side;
+			const ctx = canvas.getContext("2d");
+			if (!ctx) return reject(new Error("no canvas"));
+			const scale = Math.max(side / img.naturalWidth, side / img.naturalHeight);
+			const w = img.naturalWidth * scale;
+			const h = img.naturalHeight * scale;
+			ctx.imageSmoothingQuality = "high";
+			ctx.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+			URL.revokeObjectURL(url);
+			resolve(canvas.toDataURL("image/png"));
+		};
+		img.onerror = () => {
+			URL.revokeObjectURL(url);
+			reject(new Error("not a picture"));
+		};
+		img.src = url;
+	});
+
+/**
+ * A menu inside the notes page, next to what opened it: below it, or above
+ * when there is more room there, scrolling if it is longer than the room. It
+ * stays in the notch (a Windows drop-down list is a window of its own, and
+ * moving onto it closed the notch).
+ */
+function NotesMenu({
+	anchor,
+	panel,
+	onClose,
+	children,
+	width = 190
+}: {
+	anchor: HTMLElement;
+	panel: HTMLElement;
+	onClose: () => void;
+	children: ReactNode;
+	width?: number;
+}) {
+	const ref = useRef<HTMLDivElement>(null);
+	const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const pr = panel.getBoundingClientRect();
+		// The notch may be zoomed: work in its own pixels.
+		const z = pr.width / (panel.offsetWidth || pr.width) || 1;
+		const ar = anchor.getBoundingClientRect();
+		const below = (pr.bottom - ar.bottom) / z - 6;
+		const above = (ar.top - pr.top) / z - 6;
+		const natural = el.scrollHeight;
+		const left = Math.min(Math.max(6, (ar.right - pr.left) / z - width), panel.offsetWidth - width - 6);
+		if (natural <= below || below >= above) {
+			setPlace({ left, top: (ar.bottom - pr.top) / z + 4, maxHeight: Math.max(60, below - 4) });
+		} else {
+			setPlace({ left, bottom: (pr.bottom - ar.top) / z + 4, maxHeight: Math.max(60, above - 4) });
+		}
+	}, [anchor, panel, width]);
+	useEffect(() => {
+		const away = (e: PointerEvent) => {
+			const t = e.target as Node;
+			if (ref.current?.contains(t) || anchor.contains(t)) return;
+			onClose();
+		};
+		const key = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				e.stopPropagation();
+				onClose();
+			}
+		};
+		document.addEventListener("pointerdown", away, true);
+		document.addEventListener("keydown", key, true);
+		return () => {
+			document.removeEventListener("pointerdown", away, true);
+			document.removeEventListener("keydown", key, true);
+		};
+	}, [anchor, onClose]);
+	return (
+		<div
+			ref={ref}
+			className="notes-menu notes-menu-list"
+			style={{
+				width,
+				left: place?.left ?? 0,
+				top: place?.top,
+				bottom: place?.bottom,
+				maxHeight: place?.maxHeight,
+				visibility: place ? "visible" : "hidden"
+			}}
+			onClick={(e) => e.stopPropagation()}
+		>
+			{children}
+		</div>
+	);
+}
+
+function MenuItem({
+	icon,
+	label,
+	hint,
+	checked,
+	onPick
+}: {
+	icon?: ReactNode;
+	label: ReactNode;
+	hint?: ReactNode;
+	checked?: boolean;
+	onPick: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			className={`notes-menu-item${checked ? " checked" : ""}`}
+			// A box being typed in (a folder's name) keeps its place.
+			onMouseDown={(e) => e.preventDefault()}
+			onClick={onPick}
+		>
+			<span className="notes-menu-icon">{icon}</span>
+			<span className="notes-menu-label">{label}</span>
+			{hint !== undefined && <span className="notes-menu-hint">{hint}</span>}
+			{checked && <Check size={12} strokeWidth={2.6} className="notes-menu-check" />}
+		</button>
+	);
 }
 
 export const FOLDERS_KEY = "bloom-notch-note-folders";
@@ -89,6 +262,12 @@ export function parseFolders(raw: unknown): NoteFolder[] {
 /** Whether a folder can hold notes (or to-dos). */
 const holds = (folder: NoteFolder, kind: "notes" | "todos") =>
 	folder.kind === "shared" || folder.kind === kind;
+
+const FOLDER_KIND_NAME: Record<NoteFolder["kind"], string> = {
+	notes: "Notes folder",
+	todos: "To-Do folder",
+	shared: "Shared (both)"
+};
 
 const FOLDER_KIND_LABEL: Record<NoteFolder["kind"], string> = {
 	notes: "Notes",
@@ -345,7 +524,65 @@ export const NotesPanel = memo(function NotesPanel({
 	const [folderDraft, setFolderDraft] = useState<{ id?: string; name: string; kind: NoteFolder["kind"] } | null>(
 		null
 	);
+	/** The menu open in the page (in place of Windows' drop-down lists). */
+	type MenuOpen =
+		| { kind: "move"; itemId: string; anchor: HTMLElement }
+		| { kind: "filter"; anchor: HTMLElement }
+		| { kind: "folderKind"; anchor: HTMLElement }
+		| { kind: "style"; folderId: string; anchor: HTMLElement };
+	const [menu, setMenu] = useState<MenuOpen | null>(null);
+	const closeMenu = useRef(() => setMenu(null)).current;
+	const panelRef = useRef<HTMLDivElement>(null);
+	const addInputRef = useRef<HTMLInputElement>(null);
+	// Leaving the folder's name box with Enter or Esc goes back to the "Add"
+	// box, so the notch stays as it was (open while typing) rather than
+	// closing as if typing had stopped.
+	const backToAddRef = useRef(false);
+	useEffect(() => {
+		if (!folderDraft && backToAddRef.current) {
+			backToAddRef.current = false;
+			addInputRef.current?.focus();
+		}
+	}, [folderDraft]);
+	// A picture being picked for a folder: Windows' file window is a window of
+	// its own, so the notch is held open until the pointer is back on it.
+	const pickingRef = useRef<{ folderId: string; back: boolean } | null>(null);
+	const iconInputRef = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		// Closing Windows' file window without a picture.
+		const input = iconInputRef.current;
+		if (!input) return;
+		const cancel = () => void iconPicked(undefined);
+		input.addEventListener("cancel", cancel);
+		return () => input.removeEventListener("cancel", cancel);
+	});
+	const pickIcon = (folderId: string) => {
+		pickingRef.current = { folderId, back: false };
+		onPinChange(true);
+		iconInputRef.current?.click();
+	};
+	const iconPicked = async (file: File | undefined) => {
+		const picking = pickingRef.current;
+		if (!picking) return;
+		picking.back = true;
+		if (!file) return;
+		try {
+			const icon = await squareIcon(file);
+			setFolders(foldersRef.current.map((f) => (f.id === picking.folderId ? { ...f, icon } : f)));
+		} catch (e) {
+			console.warn("Folder picture:", e);
+		}
+	};
+	const pointerBack = () => {
+		if (pickingRef.current?.back) {
+			pickingRef.current = null;
+			onPinChange(false);
+		}
+	};
+	const foldersRef = useRef(folders);
+	foldersRef.current = folders;
 	const setFolders = (next: NoteFolder[]) => {
+		foldersRef.current = next;
 		setFoldersState(next);
 		saveStoredSetting(FOLDERS_KEY, JSON.stringify(next));
 	};
@@ -369,6 +606,7 @@ export const NotesPanel = memo(function NotesPanel({
 		if (!folderDraft) return;
 		const name = folderDraft.name.trim();
 		if (!name) {
+			backToAddRef.current = true;
 			setFolderDraft(null);
 			return;
 		}
@@ -378,8 +616,8 @@ export const NotesPanel = memo(function NotesPanel({
 			const folder: NoteFolder = { id: newId(), name, kind: folderDraft.kind, created: Date.now() };
 			setFolders([...folders, folder]);
 		}
+		backToAddRef.current = true;
 		setFolderDraft(null);
-		onPinChange(false);
 	};
 	/** A folder goes; what was in it stays, in no folder. */
 	const deleteFolder = (folder: NoteFolder) => {
@@ -609,21 +847,20 @@ export const NotesPanel = memo(function NotesPanel({
 					</span>
 				)}
 				{editing !== item.id && (homes.length > 0 || item.folder) && (
-					<label className="notes-delete notes-move" title="Move to a folder">
+					<button
+						type="button"
+						className={`notes-delete notes-move${menu?.kind === "move" && menu.itemId === item.id ? " open" : ""}`}
+						title="Move to a folder"
+						onClick={(e) =>
+							setMenu(
+								menu?.kind === "move" && menu.itemId === item.id
+									? null
+									: { kind: "move", itemId: item.id, anchor: e.currentTarget }
+							)
+						}
+					>
 						<FolderInput size={11} />
-						<select
-							value={item.folder && folders.some((f) => f.id === item.folder) ? item.folder : ""}
-							onChange={(e) => moveTo(item, e.target.value)}
-						>
-							<option value="">In no folder</option>
-							{homes.map((f) => (
-								<option key={f.id} value={f.id}>
-									{f.name}
-									{f.kind === "shared" ? " (shared)" : ""}
-								</option>
-							))}
-						</select>
-					</label>
+					</button>
 				)}
 				{!item.todo && editing !== item.id && (
 					<button
@@ -648,6 +885,172 @@ export const NotesPanel = memo(function NotesPanel({
 					<X size={12} />
 				</button>
 			</div>
+		);
+	};
+
+	const byName = (a: NoteFolder, b: NoteFolder) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+	const countIn = (f: NoteFolder) => items.filter((n) => n.folder === f.id).length;
+
+	/** The open menu's contents. */
+	const renderMenu = (open: MenuOpen, panel: HTMLElement) => {
+		const wrap = (children: ReactNode, width?: number) => (
+			<NotesMenu anchor={open.anchor} panel={panel} onClose={closeMenu} width={width}>
+				{children}
+			</NotesMenu>
+		);
+		if (open.kind === "filter") {
+			const pick = (value: string) => {
+				setFolderFilter(value);
+				setMenu(null);
+			};
+			return wrap(
+				<>
+					<MenuItem icon={<Folder size={12} />} label="All folders" checked={!folderFilter} onPick={() => pick("")} />
+					<MenuItem
+						icon={<Folder size={12} className="notes-menu-dim" />}
+						label="In no folder"
+						hint={items.filter((n) => !n.folder || !folders.some((f) => f.id === n.folder)).length}
+						checked={folderFilter === "none"}
+						onPick={() => pick("none")}
+					/>
+					{(["shared", "notes", "todos"] as const).map((kind) => {
+						const mine = folders.filter((f) => f.kind === kind).sort(byName);
+						return mine.length ? (
+							<div key={kind}>
+								<div className="notes-menu-heading">
+									{kind === "shared" ? "Shared" : `${FOLDER_KIND_LABEL[kind]} folders`}
+								</div>
+								{mine.map((f) => (
+									<MenuItem
+										key={f.id}
+										icon={<FolderMark folder={f} size={15} />}
+										label={f.name}
+										hint={countIn(f)}
+										checked={folderFilter === f.id}
+										onPick={() => pick(f.id)}
+									/>
+								))}
+							</div>
+						) : null;
+					})}
+					<div className="notes-menu-divider" />
+					<MenuItem
+						icon={<FolderPlus size={12} />}
+						label="New folder…"
+						onPick={() => {
+							setMenu(null);
+							setFolderDraft({
+								name: "",
+								kind: view === "notes" ? "notes" : view === "todos" ? "todos" : "shared"
+							});
+						}}
+					/>
+				</>,
+				200
+			);
+		}
+		if (open.kind === "move") {
+			const item = items.find((n) => n.id === open.itemId);
+			if (!item) return null;
+			const kind = item.todo ? "todos" : "notes";
+			const current = item.folder && folders.some((f) => f.id === item.folder) ? item.folder : "";
+			const pick = (value: string) => {
+				moveTo(item, value);
+				setMenu(null);
+			};
+			return wrap(
+				<>
+					<div className="notes-menu-heading">Move to</div>
+					<MenuItem
+						icon={<Folder size={12} className="notes-menu-dim" />}
+						label="No folder"
+						checked={!current}
+						onPick={() => pick("")}
+					/>
+					{folders
+						.filter((f) => holds(f, kind))
+						.sort(byName)
+						.map((f) => (
+							<MenuItem
+								key={f.id}
+								icon={<FolderMark folder={f} size={15} />}
+								label={f.name}
+								hint={f.kind === "shared" ? "Shared" : undefined}
+								checked={current === f.id}
+								onPick={() => pick(f.id)}
+							/>
+						))}
+				</>
+			);
+		}
+		if (open.kind === "folderKind") {
+			return wrap(
+				<>
+					{(["notes", "todos", "shared"] as const).map((kind) => (
+						<MenuItem
+							key={kind}
+							icon={<FolderMark folder={{ id: "", name: "", kind, created: 0 }} size={15} />}
+							label={FOLDER_KIND_NAME[kind]}
+							checked={folderDraft?.kind === kind}
+							onPick={() => {
+								if (folderDraft) setFolderDraft({ ...folderDraft, kind });
+								setMenu(null);
+							}}
+						/>
+					))}
+				</>,
+				170
+			);
+		}
+		const folder = folders.find((f) => f.id === open.folderId);
+		if (!folder) return null;
+		const update = (patch: Partial<NoteFolder>) =>
+			setFolders(foldersRef.current.map((f) => (f.id === folder.id ? { ...f, ...patch } : f)));
+		return wrap(
+			<>
+				<div className="notes-menu-heading">Colour</div>
+				<div className="notes-swatches">
+					<button
+						type="button"
+						className={`notes-swatch notes-swatch--auto${!folder.color ? " picked" : ""}`}
+						title={`Default (${FOLDER_KIND_LABEL[folder.kind]})`}
+						style={{ ["--swatch" as string]: KIND_COLOR[folder.kind] }}
+						onClick={() => update({ color: undefined })}
+					/>
+					{FOLDER_COLORS.map((c) => (
+						<button
+							key={c.id}
+							type="button"
+							className={`notes-swatch${folder.color === c.id ? " picked" : ""}${c.id === "accent" ? " notes-swatch--accent" : ""}`}
+							title={c.label}
+							style={{ ["--swatch" as string]: c.value }}
+							onClick={() => update({ color: c.id })}
+						/>
+					))}
+				</div>
+				<div className="notes-menu-divider" />
+				<div className="notes-menu-heading">Picture</div>
+				<MenuItem
+					icon={<ImagePlus size={12} />}
+					label={folder.icon ? "Change the picture…" : "Use a picture…"}
+					hint="PNG, JPG"
+					onPick={() => {
+						setMenu(null);
+						pickIcon(folder.id);
+					}}
+				/>
+				{folder.icon && (
+					<MenuItem
+						icon={<X size={12} />}
+						label="Remove the picture"
+						onPick={() => {
+							update({ icon: undefined });
+							setMenu(null);
+						}}
+					/>
+				)}
+			</>,
+			200
 		);
 	};
 
@@ -689,20 +1092,38 @@ export const NotesPanel = memo(function NotesPanel({
 	}
 
 	return (
-		<div className="notes-panel" onClick={(e) => e.stopPropagation()}>
+		<div
+			className="notes-panel"
+			ref={panelRef}
+			onClick={(e) => e.stopPropagation()}
+			onPointerEnter={pointerBack}
+			onPointerMove={pointerBack}
+		>
+			<input
+				ref={iconInputRef}
+				type="file"
+				accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/x-icon,.ico"
+				hidden
+				onChange={(e) => {
+					void iconPicked(e.target.files?.[0]);
+					e.target.value = "";
+				}}
+			/>
 			{folderDraft ? (
-				<div className="notes-input-row">
-					<select
+				<div className="notes-input-row" key="folder-draft">
+					<button
+						type="button"
 						className="notes-folder-kind"
 						title="What the folder holds"
-						value={folderDraft.kind}
 						disabled={!!folderDraft.id}
-						onChange={(e) => setFolderDraft({ ...folderDraft, kind: e.target.value as NoteFolder["kind"] })}
+						onMouseDown={(e) => e.preventDefault()}
+						onClick={(e) =>
+							setMenu(menu?.kind === "folderKind" ? null : { kind: "folderKind", anchor: e.currentTarget })
+						}
 					>
-						<option value="notes">Notes folder</option>
-						<option value="todos">To-Do folder</option>
-						<option value="shared">Shared (both)</option>
-					</select>
+						{FOLDER_KIND_NAME[folderDraft.kind]}
+						{!folderDraft.id && <ChevronDown size={11} />}
+					</button>
 					<input
 						className="notes-input"
 						autoFocus
@@ -711,13 +1132,16 @@ export const NotesPanel = memo(function NotesPanel({
 						spellCheck={false}
 						onChange={(e) => setFolderDraft({ ...folderDraft, name: e.target.value })}
 						onFocus={() => onPinChange(true)}
-						onBlur={() => onPinChange(false)}
+						onBlur={() => {
+							// Going back to the "Add" box keeps the notch held open.
+							if (!backToAddRef.current) onPinChange(false);
+						}}
 						onKeyDown={(e) => {
 							e.stopPropagation();
 							if (e.key === "Enter") saveFolderDraft();
 							if (e.key === "Escape") {
+								backToAddRef.current = true;
 								setFolderDraft(null);
-								onPinChange(false);
 							}
 						}}
 					/>
@@ -737,7 +1161,7 @@ export const NotesPanel = memo(function NotesPanel({
 					</button>
 				</div>
 			) : (
-			<div className="notes-input-row">
+			<div className="notes-input-row" key="add">
 				<button
 					type="button"
 					className="notes-kind"
@@ -751,6 +1175,7 @@ export const NotesPanel = memo(function NotesPanel({
 					{todo ? <ListTodo size={15} /> : <StickyNote size={15} />}
 				</button>
 				<input
+					ref={addInputRef}
 					className="notes-input"
 					placeholder={todo ? "Add a to-do…" : "Add a note…"}
 					value={draft}
@@ -805,46 +1230,18 @@ export const NotesPanel = memo(function NotesPanel({
 					))}
 				</div>
 				<div className="notes-tools-right">
-					<label
+					<button
+						type="button"
 						className={`notes-folder-filter${folderFilter ? " active" : ""}`}
 						title="Show a folder (or all)"
+						onClick={(e) => setMenu(menu?.kind === "filter" ? null : { kind: "filter", anchor: e.currentTarget })}
 					>
-						<Folder size={11} />
+						{pickedFolder ? <FolderMark folder={pickedFolder} size={13} /> : <Folder size={11} />}
 						<span>
 							{pickedFolder ? pickedFolder.name : folderFilter === "none" ? "No folder" : "All folders"}
 						</span>
-						<select
-							value={pickedFolder || folderFilter === "none" ? folderFilter : ""}
-							onChange={(e) => {
-								if (e.target.value === "+") {
-									setFolderDraft({
-										name: "",
-										kind: view === "notes" ? "notes" : view === "todos" ? "todos" : "shared"
-									});
-									return;
-								}
-								setFolderFilter(e.target.value);
-							}}
-						>
-							<option value="">All folders</option>
-							<option value="none">In no folder</option>
-							{(["shared", "notes", "todos"] as const).map((kind) => {
-								const mine = folders
-									.filter((f) => f.kind === kind)
-									.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-								return mine.length ? (
-									<optgroup key={kind} label={kind === "shared" ? "Shared" : `${FOLDER_KIND_LABEL[kind]} folders`}>
-										{mine.map((f) => (
-											<option key={f.id} value={f.id}>
-												{f.name} ({items.filter((n) => n.folder === f.id).length})
-											</option>
-										))}
-									</optgroup>
-								) : null;
-							})}
-							<option value="+">+ New folder…</option>
-						</select>
-					</label>
+						<ChevronDown size={10} className="notes-folder-filter-caret" />
+					</button>
 					<button
 						type="button"
 						className="notes-sort notes-sort--icon"
@@ -881,7 +1278,7 @@ export const NotesPanel = memo(function NotesPanel({
 								: "Nothing here yet. Type above and press Enter"}
 				</div>
 			) : (
-				<div className="notes-list" style={{ maxHeight: LIST_MAX_HEIGHT }}>
+				<div className="notes-list" style={{ maxHeight: LIST_MAX_HEIGHT }} onScroll={() => menu && setMenu(null)}>
 					{list.map((section) => (
 						<div key={section.kind} className="notes-section">
 							{view === "all" && (
@@ -900,12 +1297,34 @@ export const NotesPanel = memo(function NotesPanel({
 										title={line.open ? "Close the folder" : "Open the folder"}
 									>
 										<ChevronRight size={12} className="notes-folder-chevron" />
-										<Folder size={13} className={`notes-folder-icon notes-folder-icon--${line.folder.kind}`} />
+										<FolderMark folder={line.folder} />
 										<span className="notes-text">
 											{line.folder.name}
-											{line.folder.kind === "shared" && <span className="notes-folder-tag">Shared</span>}
+											{line.folder.kind === "shared" && (
+												<span
+													className="notes-folder-tag"
+													style={{ ["--folder-color" as string]: folderColor(line.folder) }}
+												>
+													Shared
+												</span>
+											)}
 										</span>
 										<span className="notes-folder-count">{line.count}</span>
+										<button
+											type="button"
+											className={`notes-delete${menu?.kind === "style" && menu.folderId === line.folder.id ? " open" : ""}`}
+											title="Colour and picture"
+											onClick={(e) => {
+												e.stopPropagation();
+												setMenu(
+													menu?.kind === "style" && menu.folderId === line.folder.id
+														? null
+														: { kind: "style", folderId: line.folder.id, anchor: e.currentTarget }
+												);
+											}}
+										>
+											<Palette size={11} />
+										</button>
 										<button
 											type="button"
 											className="notes-delete"
@@ -947,6 +1366,8 @@ export const NotesPanel = memo(function NotesPanel({
 					Clear {doneCount} done
 				</button>
 			)}
+
+			{menu && panelRef.current && renderMenu(menu, panelRef.current)}
 		</div>
 	);
 });
