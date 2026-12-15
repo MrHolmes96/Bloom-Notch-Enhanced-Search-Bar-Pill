@@ -135,7 +135,37 @@ fn windows_edition() -> String {
     let key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     let name = read_string(HKEY_LOCAL_MACHINE, key, "ProductName").unwrap_or_default();
     let version = read_string(HKEY_LOCAL_MACHINE, key, "DisplayVersion").unwrap_or_default();
-    format!("{name} {version}").trim().to_string()
+    let build: u32 = read_string(HKEY_LOCAL_MACHINE, key, "CurrentBuildNumber")
+        .and_then(|b| b.trim().parse().ok())
+        .unwrap_or(0);
+    format!("{} {version}", windows_11_name(&name, build))
+        .trim()
+        .to_string()
+}
+
+/// Windows 11 still names itself "Windows 10 …" in the registry; build 22000
+/// and later is Windows 11.
+fn windows_11_name(name: &str, build: u32) -> String {
+    if build >= 22000 {
+        name.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        name.to_string()
+    }
+}
+
+#[cfg(test)]
+mod edition_tests {
+    #[test]
+    fn windows_11_is_named_as_such() {
+        assert_eq!(
+            super::windows_11_name("Windows 10 Pro", 26300),
+            "Windows 11 Pro"
+        );
+        assert_eq!(
+            super::windows_11_name("Windows 10 Pro", 19045),
+            "Windows 10 Pro"
+        );
+    }
 }
 
 /// Puts back what Bloom needs to start and run as it should. Returns what

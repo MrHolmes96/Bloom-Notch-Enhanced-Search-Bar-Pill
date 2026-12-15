@@ -2415,7 +2415,17 @@ unsafe fn popup_base_window(hwnd: HWND, my_process_id: u32) -> Option<HWND> {
     let mut class_name = [0u8; 256];
     let len = GetClassNameA(hwnd, &mut class_name);
     let is_dialog = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("") == "#32770";
-    let floats = (ex_style & WS_EX_TOOLWINDOW.0) != 0 || is_dialog;
+    // An always-on-top overlay drawn over a game (see-through, click-through
+    // or never activated, as game overlays like ePOE are) sits on that game
+    // too, even when it isn't marked as a tool window.
+    let overlay = {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        };
+        (ex_style & WS_EX_TOPMOST.0) != 0
+            && (ex_style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0)) != 0
+    };
+    let floats = (ex_style & WS_EX_TOOLWINDOW.0) != 0 || is_dialog || overlay;
     // An owned pop-up whose owner is hidden (a common pattern for dialogs)
     // is treated like a free-floating one.
     if !(owned || floats) {
@@ -5107,12 +5117,25 @@ unsafe extern "system" fn display_monitor_proc(
     const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
     const WM_SETTINGCHANGE: u32 = 0x001A;
 
+    const WM_QUERYENDSESSION: u32 = 0x0011;
     const WM_ENDSESSION: u32 = 0x0016;
     match msg {
+        // Windows asks whether it may sign out or shut down. Bloom never
+        // stands in the way; it only notes it, so web views ended by the
+        // shutdown don't make it restart itself in a session that is ending.
+        WM_QUERYENDSESSION => {
+            SESSION_ENDING_ASKED.store(true, Ordering::Relaxed);
+            LRESULT(1)
+        }
         // Signing out or shutting down: Explorer's taskbar stays in auto-hide
         // and hidden, so the next sign-in starts without it on screen.
         WM_ENDSESSION if wparam.0 != 0 => {
             crate::utils::hand_over_taskbar("session-end");
+            LRESULT(0)
+        }
+        // The sign-out or shutdown was called off.
+        WM_ENDSESSION => {
+            SESSION_ENDING_ASKED.store(false, Ordering::Relaxed);
             LRESULT(0)
         }
         WM_DISPLAYCHANGE => {
@@ -5230,6 +5253,14 @@ pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
     }
 }
 
+/// Windows asked to sign out or shut down (and didn't call it off), or is
+/// doing so now.
+static SESSION_ENDING_ASKED: AtomicBool = AtomicBool::new(false);
+
+fn session_is_ending() -> bool {
+    SESSION_ENDING_ASKED.load(Ordering::Relaxed) || crate::utils::session_ending()
+}
+
 fn recover_from_webview_failure(handle: &AppHandle) {
     // Quitting destroys the webviews, which ends their processes too. And
     // every window reports the same browser exit, so act once.
@@ -5239,10 +5270,22 @@ fn recover_from_webview_failure(handle: &AppHandle) {
         return;
     }
     let started = WEBVIEWS_WATCHED_AT.get().map(Instant::elapsed);
-    crate::utils::note_crash("A web view's process exited; Bloom restarts");
     let handle = handle.clone();
     // Leave the WebView2 callback before touching windows.
     tauri::async_runtime::spawn(async move {
+        // Signing out or shutting down ends the web views' processes, often
+        // before Windows tells Bloom. Restarting then started a Bloom that
+        // couldn't make its windows in the ending session and panicked
+        // ("cannot move state from Destroyed"), most nights. So wait a
+        // moment, and let Bloom end with the session instead.
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        if session_is_ending() {
+            crate::utils::note_crash(
+                "A web view's process exited as Windows signed out or shut down; Bloom ends with it",
+            );
+            return;
+        }
+        crate::utils::note_crash("A web view's process exited; Bloom restarts");
         // A webview that dies right after launch would die again after a
         // restart, so give the taskbar back and exit instead of looping.
         if started.is_some_and(|elapsed| elapsed < Duration::from_secs(30)) {

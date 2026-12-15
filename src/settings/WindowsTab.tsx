@@ -85,7 +85,7 @@ export function WindowsTab(_props: { section: WindowsSection }) {
 				<SettingRow
 					icon={AppWindow}
 					label="Remember Window Sizes"
-					desc="Apps open at the size and place you last left them. Only your own moves and resizes are saved, never an app sizing itself"
+					desc="Apps open at the size and place you last left them. Only your own moves and resizes are saved, never an app sizing itself. Games are always left to size themselves"
 					divider={windowMemory}
 				>
 					<label className="toggle-switch">

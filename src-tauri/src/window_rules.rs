@@ -6,7 +6,7 @@
 //! entry of its own; windows titled after what they show ("notes.txt -
 //! Notepad") share one entry per window class (name "").
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +75,10 @@ pub struct Store {
     pub version: u32,
     #[serde(default)]
     pub apps: BTreeMap<String, AppMem>,
+    /// Programs (lower-case paths) seen making their window full screen as it
+    /// opened: games. Bloom never sizes, places or saves their windows.
+    #[serde(default)]
+    pub games: BTreeSet<String>,
 }
 
 pub const VERSION: u32 = 2;
@@ -220,6 +224,24 @@ pub fn tick_default_main(app: &mut AppMem, app_name: &str) {
     }
 }
 
+/// Folders that game launchers install games into. A program under one of
+/// them is a game, and its windows are the game's to size (Fullscreen,
+/// Windowed Fullscreen or Windowed, as set in the game). `path` is lower case.
+pub fn is_game_path(path: &str) -> bool {
+    const LIBRARIES: [&str; 9] = [
+        "\\steamapps\\common\\",
+        "\\epic games\\",
+        "\\gog galaxy\\games\\",
+        "\\gog games\\",
+        "\\xboxgames\\",
+        "\\riot games\\",
+        "\\ea games\\",
+        "\\ubisoft game launcher\\games\\",
+        "\\amazon games\\library\\",
+    ];
+    LIBRARIES.iter().any(|folder| path.contains(folder))
+}
+
 /// Forget an app's sizes; ticks and its mode stay. Whether to drop the app.
 pub fn forget_sizes(app: &mut AppMem) -> bool {
     app.windows.retain(|_, w| w.main);
@@ -267,6 +289,32 @@ pub fn read_store(text: &str) -> Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_libraries_are_games() {
+        assert!(is_game_path(
+            "c:\\program files (x86)\\steam\\steamapps\\common\\path of exile 2\\pathofexilesteam.exe"
+        ));
+        assert!(is_game_path("d:\\xboxgames\\forza\\content\\forza.exe"));
+        assert!(!is_game_path("c:\\program files (x86)\\steam\\steam.exe"));
+        assert!(!is_game_path(
+            "c:\\program files\\epoe overlay\\epoe overlay.exe"
+        ));
+    }
+
+    #[test]
+    fn games_survive_a_round_trip_and_old_files_read() {
+        let mut store = Store {
+            version: VERSION,
+            ..Default::default()
+        };
+        store.games.insert("c:\\game.exe".into());
+        let text = serde_json::to_string(&store).unwrap();
+        assert_eq!(read_store(&text), store);
+        // A file from before this field reads with no games.
+        let old = r#"{"version":2,"apps":{}}"#;
+        assert!(read_store(old).games.is_empty());
+    }
 
     fn learn(app: &mut AppMem, class: &str, title: &str, place: Place, now: u64) -> bool {
         super::learn(app, class, &window_name(title), title, place, now)
