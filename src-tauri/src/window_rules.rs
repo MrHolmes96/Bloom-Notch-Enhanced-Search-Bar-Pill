@@ -239,7 +239,25 @@ pub fn is_game_path(path: &str) -> bool {
         "\\ubisoft game launcher\\games\\",
         "\\amazon games\\library\\",
     ];
+    // The launchers themselves live beside their games and are ordinary apps.
+    const LAUNCHERS: [&str; 3] = [
+        "\\epic games\\launcher\\",
+        "\\riot games\\riot client\\",
+        "\\steamapps\\common\\steamworks shared\\",
+    ];
     LIBRARIES.iter().any(|folder| path.contains(folder))
+        && !LAUNCHERS.iter().any(|folder| path.contains(folder))
+}
+
+/// Programs that are never games, whatever their windows do: Windows' own
+/// (File Explorer going full screen with F11, for one). `windows_dir` is the
+/// Windows folder, lower case, such as `c:\windows`.
+pub fn never_a_game(path: &str, windows_dir: &str) -> bool {
+    let windows_dir = windows_dir.trim_end_matches('\\');
+    !windows_dir.is_empty()
+        && path
+            .strip_prefix(windows_dir)
+            .is_some_and(|rest| rest.starts_with('\\'))
 }
 
 /// Forget an app's sizes; ticks and its mode stay. Whether to drop the app.
@@ -300,6 +318,23 @@ mod tests {
         assert!(!is_game_path(
             "c:\\program files\\epoe overlay\\epoe overlay.exe"
         ));
+        assert!(!is_game_path(
+            "c:\\program files (x86)\\epic games\\launcher\\portal\\binaries\\win64\\epicgameslauncher.exe"
+        ));
+        assert!(is_game_path(
+            "c:\\program files\\epic games\\fortnite\\fortnite.exe"
+        ));
+    }
+
+    #[test]
+    fn windows_own_programs_are_never_games() {
+        assert!(never_a_game("c:\\windows\\explorer.exe", "c:\\windows"));
+        assert!(never_a_game(
+            "c:\\windows\\system32\\taskmgr.exe",
+            "c:\\windows\\"
+        ));
+        assert!(!never_a_game("c:\\windowsapps\\game.exe", "c:\\windows"));
+        assert!(!never_a_game("c:\\games\\poe.exe", ""));
     }
 
     #[test]

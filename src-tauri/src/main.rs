@@ -8,6 +8,7 @@ mod backup;
 mod black_screen;
 mod bluetooth;
 mod brightness;
+mod clipboard_log;
 mod commands;
 mod data_folders;
 mod desktop_menu;
@@ -81,8 +82,16 @@ fn main() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
+        // As Windows signs out or shuts down, the window library can stop
+        // with this panic while Bloom is closed with the session: an ending,
+        // not a crash.
+        let ending = if services::session_is_ending() {
+            "as Windows signed out or shut down, "
+        } else {
+            ""
+        };
         utils::note_crash(&format!(
-            "panic on thread '{}': {}",
+            "{ending}panic on thread '{}': {}",
             thread.name().unwrap_or("unnamed"),
             info.to_string().replace('\n', " ")
         ));
@@ -596,6 +605,7 @@ fn main() {
             startup::clean_update_watchers();
             maintenance::repair_after_windows_update();
             window_memory::start(app.handle().clone());
+            clipboard_log::start();
             shell_probe::start();
             app_tweaks::start();
             integrations::blitzit_sync::start(app.handle().clone());

@@ -445,6 +445,7 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
         "tray-menus.log",
         "desktop-menu.log",
         "window-memory.log",
+        "clipboard.log",
         "startup-timing.log",
         "perf.log",
         "desktop.log",

@@ -450,17 +450,41 @@ fn read_windows_games() -> Vec<String> {
     games
 }
 
+/// The Windows folder, lower case.
+fn windows_dir() -> &'static str {
+    static DIR: OnceLock<String> = OnceLock::new();
+    DIR.get_or_init(|| {
+        std::env::var("SystemRoot")
+            .or_else(|_| std::env::var("windir"))
+            .unwrap_or_default()
+            .to_lowercase()
+    })
+}
+
 /// Whether a program (lower-case path) is a game. Never called with the
 /// store locked.
 fn is_game(app: &str) -> bool {
+    if window_rules::never_a_game(app, windows_dir()) {
+        return false;
+    }
     window_rules::is_game_path(app)
         || store().lock().is_ok_and(|s| s.games.contains(app))
         || windows_games().iter().any(|game| game == app)
 }
 
+/// A game launcher's own program (they live beside their games).
+fn is_launcher(app: &str) -> bool {
+    ["\\epic games\\launcher\\", "\\riot games\\riot client\\"]
+        .iter()
+        .any(|folder| app.contains(folder))
+}
+
 /// From now on Bloom leaves a program's windows alone, and forgets what it
 /// saved for them.
 fn mark_game(app: &str, why: &str) {
+    if window_rules::never_a_game(app, windows_dir()) {
+        return;
+    }
     let new = store()
         .lock()
         .map(|mut s| {
@@ -483,6 +507,36 @@ fn mark_game(app: &str, why: &str) {
 /// Forgets what was saved for games before Bloom knew them as games (a size
 /// saved while a game's display mode was being switched, for one).
 fn forget_games() {
+    // Programs wrongly taken for games before (File Explorer, a game
+    // launcher): window memory works for them again.
+    let wrong: Vec<String> = store()
+        .lock()
+        .map(|mut s| {
+            let wrong: Vec<String> = s
+                .games
+                .iter()
+                .filter(|game| {
+                    window_rules::never_a_game(game, windows_dir())
+                        || (!window_rules::is_game_path(game) && is_launcher(game))
+                })
+                .cloned()
+                .collect();
+            for game in &wrong {
+                s.games.remove(game);
+            }
+            wrong
+        })
+        .unwrap_or_default();
+    for app in &wrong {
+        log(&format!(
+            "{}: not a game after all; window memory works for it again",
+            who(app, "")
+        ));
+    }
+    if !wrong.is_empty() {
+        DIRTY.store(true, Ordering::Relaxed);
+        save_now();
+    }
     let apps: Vec<String> = store()
         .lock()
         .map(|s| s.apps.keys().cloned().collect())

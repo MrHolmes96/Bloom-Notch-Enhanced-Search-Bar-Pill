@@ -2415,9 +2415,11 @@ unsafe fn popup_base_window(hwnd: HWND, my_process_id: u32) -> Option<HWND> {
     let mut class_name = [0u8; 256];
     let len = GetClassNameA(hwnd, &mut class_name);
     let is_dialog = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("") == "#32770";
-    // An always-on-top overlay drawn over a game (see-through, click-through
-    // or never activated, as game overlays like ePOE are) sits on that game
-    // too, even when it isn't marked as a tool window.
+    // An always-on-top overlay (see-through, click-through or never
+    // activated, as game overlays like ePOE are) that isn't marked as a tool
+    // window. It only counts as sitting on the window beneath when that one
+    // is a full-screen game; anywhere else it stands on its own, as any
+    // window does (a screenshot tool's capture screen, say).
     let overlay = {
         use windows::Win32::UI::WindowsAndMessaging::{
             WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
@@ -2425,10 +2427,11 @@ unsafe fn popup_base_window(hwnd: HWND, my_process_id: u32) -> Option<HWND> {
         (ex_style & WS_EX_TOPMOST.0) != 0
             && (ex_style & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0)) != 0
     };
-    let floats = (ex_style & WS_EX_TOOLWINDOW.0) != 0 || is_dialog || overlay;
+    let floats = (ex_style & WS_EX_TOOLWINDOW.0) != 0 || is_dialog;
+    let overlay_only = overlay && !floats && !owned;
     // An owned pop-up whose owner is hidden (a common pattern for dialogs)
     // is treated like a free-floating one.
-    if !(owned || floats) {
+    if !(owned || floats || overlay_only) {
         return None;
     }
 
@@ -2442,6 +2445,9 @@ unsafe fn popup_base_window(hwnd: HWND, my_process_id: u32) -> Option<HWND> {
         let next_ex = GetWindowLongW(next, GWL_EXSTYLE) as u32;
         if (next_ex & WS_EX_TOOLWINDOW.0) == 0 && is_base_candidate(next, my_process_id) {
             if MonitorFromWindow(next, MONITOR_DEFAULTTONEAREST) == monitor {
+                if overlay_only && !crate::utils::is_window_fullscreen(next) {
+                    return None;
+                }
                 return Some(next);
             }
         } else {
@@ -5257,7 +5263,7 @@ pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
 /// doing so now.
 static SESSION_ENDING_ASKED: AtomicBool = AtomicBool::new(false);
 
-fn session_is_ending() -> bool {
+pub(crate) fn session_is_ending() -> bool {
     SESSION_ENDING_ASKED.load(Ordering::Relaxed) || crate::utils::session_ending()
 }
 
