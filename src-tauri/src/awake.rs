@@ -16,10 +16,14 @@
 //!   sleeps and its timer couldn't run. On a Modern Standby PC that holds
 //!   it in the screen-off state instead of sleep. The lid and the power
 //!   button still sleep it.
-//! - Shut down and restart go through Windows' own `shutdown.exe` with a
-//!   60 s warning: Windows shows it, apps are closed even with unsaved work
-//!   at the end of it (nothing can hold it up), and the timer's Cancel
-//!   aborts it (`shutdown /a`).
+//! - Shut down and restart go through Windows' own countdown
+//!   (`InitiateSystemShutdownExW`) with a 60 s warning that Windows shows,
+//!   and the timer's Cancel aborts it (`shutdown /a`). It is not forced:
+//!   at the end every app is asked to close and gets to save its settings
+//!   first, just as with Start > Shut down. (`shutdown /s /t 60` would
+//!   force it: any `/t` above 0 implies `/f`, which kills apps mid-write and
+//!   can leave their settings files half-written.) An app that holds it up
+//!   gets Windows' own "apps are preventing shut down" screen, as natively.
 //! - Sleep: `SetSuspendState`, and on a Modern Standby PC (where Windows
 //!   refuses that) the screen is turned off, which is what starts its sleep.
 //! - A timer that came due while the PC slept anyway, or while Bloom wasn't
@@ -245,7 +249,7 @@ fn run() {
             .as_ref()
             .is_some_and(|c| c.at + 30_000 <= now)
         {
-            log("Windows' shut down countdown is over and the PC is still running (aborted outside Bloom?)");
+            log("Windows' shut down countdown is over and the PC is still running (an app held it up, or it was aborted outside Bloom)");
             update(|s| s.countdown = None);
             continue;
         }
@@ -336,21 +340,30 @@ fn act(action: &str) -> Result<String, String> {
             .map_err(|e| format!("SetSuspendState: {why}; turning the screen off: {e}"))
         },
         "shutdown" | "restart" => {
-            let switch = if action == "shutdown" { "/s" } else { "/r" };
+            let switch = if action == "shutdown" { "shut down" } else { "restart" };
             let message = if action == "shutdown" {
                 "Bloom's sleep timer: shutting down in 1 minute. Cancel it in the Awake panel (notch or dock)."
             } else {
                 "Bloom's sleep timer: restarting in 1 minute. Cancel it in the Awake panel (notch or dock)."
             };
-            let status = shutdown_exe()
-                .args([switch, "/t", &WARNING_S.to_string(), "/c", message])
-                .status()
-                .map_err(|e| format!("shutdown.exe didn't start: {e}"))?;
-            if !status.success() {
-                return Err(format!(
-                    "shutdown.exe {switch} ended with code {}",
-                    status.code().unwrap_or(-1)
-                ));
+            // Not forced (see the top of this file): apps close the way
+            // they do for Start > Shut down, so they save their settings.
+            let message: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe {
+                use windows::Win32::System::Shutdown::{
+                    InitiateSystemShutdownExW, SHTDN_REASON_FLAG_PLANNED, SHTDN_REASON_MAJOR_OTHER,
+                    SHTDN_REASON_MINOR_OTHER,
+                };
+                allow_shutdown();
+                InitiateSystemShutdownExW(
+                    windows::core::PCWSTR::null(),
+                    windows::core::PCWSTR(message.as_ptr()),
+                    WARNING_S as u32,
+                    false,
+                    action == "restart",
+                    SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED,
+                )
+                .map_err(|e| format!("Windows didn't start the {switch} countdown: {e}"))?;
             }
             update(|s| {
                 s.countdown = Some(Countdown {
