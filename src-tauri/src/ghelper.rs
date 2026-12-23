@@ -1244,8 +1244,10 @@ fn set_mux(ultimate: bool) -> Result<(), String> {
         Ok(())
     })
     .ok_or("The ASUS hardware interface isn't available")??;
+    // `/t 0`, not more: any `/t` above 0 implies `/f`, which kills open
+    // apps without letting them save. This restarts as Start > Restart does.
     std::process::Command::new(system32("shutdown.exe"))
-        .args(["/r", "/t", "1"])
+        .args(["/r", "/t", "0"])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
