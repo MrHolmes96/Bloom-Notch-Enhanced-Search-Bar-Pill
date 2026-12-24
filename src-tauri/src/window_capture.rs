@@ -14,7 +14,10 @@
 //! Only for a window that gives no real picture that way (some apps drawn by
 //! the graphics card), and only when its preview is wanted,
 //! Windows.Graphics.Capture is tried, the way Windows' capture tools take
-//! windows.
+//! windows. That needs a graphics device, which is made on the power-saving
+//! graphics chip and let go right after the picture: while Bloom held one on
+//! a laptop's second (NVIDIA) chip, Bloom counted as an app using that chip,
+//! and G-Helper's "Stop all apps using GPU when switching to Eco" ended it.
 //!
 //! A picture that is see-through or all black (an app that hasn't drawn yet)
 //! is never kept as a window's snapshot.
@@ -29,13 +32,15 @@ use windows::Graphics::Capture::{
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_CPU_ACCESS_READ,
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION,
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIDevice, IDXGIFactory6, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
+};
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
@@ -123,25 +128,40 @@ pub fn take(hwnd: HWND, max_width: u32, max_height: u32, thorough: bool) -> Opti
 
 // ---------------------------------------------------------------- Windows.Graphics.Capture
 
+/// One capture at a time.
+static CAPTURING: Mutex<()> = Mutex::new(());
+
+/// Made for one picture and let go after it (see the top of this file).
 struct Devices {
     d3d: ID3D11Device,
     context: ID3D11DeviceContext,
     winrt: IDirect3DDevice,
 }
 
-// The device is free-threaded; its immediate context is only used under the
-// mutex below.
-unsafe impl Send for Devices {}
-
-static DEVICES: Mutex<Option<Devices>> = Mutex::new(None);
+/// The graphics chip Windows counts as power saving: a laptop's built-in
+/// one, or the only one there is.
+fn power_saving_chip() -> Option<IDXGIAdapter> {
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory1().ok()?;
+        factory
+            .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)
+            .ok()
+    }
+}
 
 fn create_devices() -> Option<Devices> {
+    let chip = power_saving_chip();
     unsafe {
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
         D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
+            chip.as_ref(),
+            // Windows takes a chip that is named only with "unknown" here.
+            if chip.is_some() {
+                D3D_DRIVER_TYPE_UNKNOWN
+            } else {
+                D3D_DRIVER_TYPE_HARDWARE
+            },
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             None,
@@ -199,34 +219,20 @@ fn capture(hwnd: HWND) -> Option<Pixels> {
     if !borderless_allowed() {
         return None;
     }
-    let mut devices = DEVICES.lock().ok()?;
-    if devices.is_none() {
-        *devices = create_devices();
-    }
-    let result = capture_with(devices.as_ref()?, hwnd);
-    if matches!(result, Err(Failure::Device)) {
-        // The graphics device went away (a driver update, say): made again
-        // next time.
-        *devices = None;
-    }
-    result.ok()
+    let _one = CAPTURING.lock().ok()?;
+    let devices = create_devices()?;
+    capture_with(&devices, hwnd)
 }
 
-enum Failure {
-    /// Nothing to take (the window can't be captured, no picture came).
-    Window,
-    /// The graphics device failed.
-    Device,
-}
-
-fn capture_with(devices: &Devices, hwnd: HWND) -> Result<Pixels, Failure> {
-    let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
-        .map_err(|_| Failure::Window)?;
-    let item: GraphicsCaptureItem =
-        unsafe { interop.CreateForWindow(hwnd) }.map_err(|_| Failure::Window)?;
-    let size = item.Size().map_err(|_| Failure::Window)?;
+/// The window's picture, or none (it can't be captured, no picture came, or
+/// the graphics device failed).
+fn capture_with(devices: &Devices, hwnd: HWND) -> Option<Pixels> {
+    let interop =
+        windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().ok()?;
+    let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(hwnd) }.ok()?;
+    let size = item.Size().ok()?;
     if size.Width < 16 || size.Height < 16 || size.Width > 7680 || size.Height > 4320 {
-        return Err(Failure::Window);
+        return None;
     }
     let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
         &devices.winrt,
@@ -234,22 +240,14 @@ fn capture_with(devices: &Devices, hwnd: HWND) -> Result<Pixels, Failure> {
         1,
         size,
     )
-    .map_err(|_| Failure::Device)?;
-    let session = pool
-        .CreateCaptureSession(&item)
-        .map_err(|_| Failure::Window)?;
+    .ok()?;
+    let session = pool.CreateCaptureSession(&item).ok()?;
     let capture = Capture { pool, session };
     let _ = capture.session.SetIsCursorCaptureEnabled(false);
     // Without this (older Windows) Windows draws a yellow frame around the
     // window while it is taken: PrintWindow is used instead.
-    capture
-        .session
-        .SetIsBorderRequired(false)
-        .map_err(|_| Failure::Window)?;
-    capture
-        .session
-        .StartCapture()
-        .map_err(|_| Failure::Window)?;
+    capture.session.SetIsBorderRequired(false).ok()?;
+    capture.session.StartCapture().ok()?;
 
     let started = Instant::now();
     let frame = loop {
@@ -257,7 +255,7 @@ fn capture_with(devices: &Devices, hwnd: HWND) -> Result<Pixels, Failure> {
             break frame;
         }
         if started.elapsed() > Duration::from_millis(250) {
-            return Err(Failure::Window);
+            return None;
         }
         std::thread::sleep(Duration::from_millis(5));
     };
@@ -269,18 +267,18 @@ fn capture_with(devices: &Devices, hwnd: HWND) -> Result<Pixels, Failure> {
 fn read_frame(
     devices: &Devices,
     frame: &windows::Graphics::Capture::Direct3D11CaptureFrame,
-) -> Result<Pixels, Failure> {
+) -> Option<Pixels> {
     unsafe {
-        let surface = frame.Surface().map_err(|_| Failure::Window)?;
-        let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(|_| Failure::Window)?;
-        let texture: ID3D11Texture2D = access.GetInterface().map_err(|_| Failure::Window)?;
+        let surface = frame.Surface().ok()?;
+        let access: IDirect3DDxgiInterfaceAccess = surface.cast().ok()?;
+        let texture: ID3D11Texture2D = access.GetInterface().ok()?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         texture.GetDesc(&mut desc);
-        let content = frame.ContentSize().map_err(|_| Failure::Window)?;
+        let content = frame.ContentSize().ok()?;
         let width = (content.Width.max(0) as u32).min(desc.Width);
         let height = (content.Height.max(0) as u32).min(desc.Height);
         if width < 16 || height < 16 {
-            return Err(Failure::Window);
+            return None;
         }
         desc.Usage = D3D11_USAGE_STAGING;
         desc.BindFlags = 0;
@@ -290,14 +288,14 @@ fn read_frame(
         devices
             .d3d
             .CreateTexture2D(&desc, None, Some(&mut staging))
-            .map_err(|_| Failure::Device)?;
-        let staging = staging.ok_or(Failure::Device)?;
+            .ok()?;
+        let staging = staging?;
         devices.context.CopyResource(&staging, &texture);
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         devices
             .context
             .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-            .map_err(|_| Failure::Device)?;
+            .ok()?;
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let row = (width * 4) as usize;
         for y in 0..height as usize {
@@ -323,7 +321,7 @@ fn read_frame(
             }
         }
         devices.context.Unmap(&staging, 0);
-        Ok((width, height, pixels))
+        Some((width, height, pixels))
     }
 }
 
