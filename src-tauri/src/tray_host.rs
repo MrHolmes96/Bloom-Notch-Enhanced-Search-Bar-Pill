@@ -1022,10 +1022,26 @@ pub fn forget(id: &str) -> bool {
     gone
 }
 
-/// Bloom's settings folder (for the tray's icon list file).
+/// Bloom's settings folder, from the first moment of its start.
+static CONFIG_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// Called before anything else is set up: what starts early reads and writes
+/// files there too. (The sleep timer kept over a restart of Bloom was looked
+/// for before the folder was known, so it was never found.)
+pub fn know_config_dir(app: &AppHandle) {
+    use tauri::Manager;
+    if let Ok(dir) = app.path().app_config_dir() {
+        let _ = CONFIG_DIR.set(dir);
+    }
+}
+
+/// Bloom's settings folder.
 pub fn config_dir() -> Option<std::path::PathBuf> {
     use tauri::Manager;
-    APP.get()?.path().app_config_dir().ok()
+    CONFIG_DIR
+        .get()
+        .cloned()
+        .or_else(|| APP.get()?.path().app_config_dir().ok())
 }
 
 /// Asks the app that owns this window to add its tray icons again.

@@ -9,8 +9,9 @@
 //! by the sleep timer; that request doesn't cover the lid or the power
 //! button, so closing the lid still puts the PC to sleep as set in Windows.
 //! Any key or pointer move turns the screen on again, and the request ends
-//! with it. The sound devices chosen in Windows are put back then, if the
-//! screen going dark made Windows move the sound elsewhere.
+//! with it, or when the sleep timer puts the PC to sleep. The sound devices
+//! chosen in Windows are put back then, if the screen going dark made Windows
+//! move the sound elsewhere.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -40,6 +41,8 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static WENT_OFF: AtomicBool = AtomicBool::new(false);
 /// The display came on again.
 static CAME_ON: AtomicBool = AtomicBool::new(false);
+/// The PC is to sleep now: the request to stay awake ends.
+static LET_GO: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
@@ -84,6 +87,7 @@ pub fn screen_off() {
     if ACTIVE.swap(true, Ordering::SeqCst) {
         return;
     }
+    LET_GO.store(false, Ordering::SeqCst);
     let started = std::thread::Builder::new()
         .name("bloom-screen-off".into())
         .spawn(|| {
@@ -98,6 +102,24 @@ pub fn screen_off() {
         });
     if started.is_err() {
         ACTIVE.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Ends the request to stay awake of a Screen Off in progress: the sleep
+/// timer ran out, and Bloom itself would keep the PC from sleeping. The rest
+/// goes on as before (the sound devices are put back when the screen is on).
+pub fn let_go() {
+    if !ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
+    LET_GO.store(true, Ordering::SeqCst);
+    // It looks four times a second.
+    let waiting = Instant::now();
+    while LET_GO.load(Ordering::SeqCst)
+        && ACTIVE.load(Ordering::SeqCst)
+        && waiting.elapsed() < Duration::from_secs(2)
+    {
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -158,6 +180,10 @@ unsafe fn run() {
         while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+        if LET_GO.load(Ordering::SeqCst) {
+            SetThreadExecutionState(ES_CONTINUOUS);
+            LET_GO.store(false, Ordering::SeqCst);
         }
         if CAME_ON.load(Ordering::Relaxed) || started.elapsed() > LONGEST {
             break;

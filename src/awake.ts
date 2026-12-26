@@ -66,6 +66,8 @@ export interface AwakePreset {
 export const PRESETS_KEY = "bloom-awake-presets";
 /** The last keep-awake set, for a click on a widget (minutes, screen). */
 export const LAST_KEEP_KEY = "bloom-awake-last";
+/** The sleep timer's action last chosen in the panel: what it opens on. */
+export const LAST_ACTION_KEY = "bloom-awake-last-action";
 
 export const ACTIONS: { id: TimerAction; label: string; verb: string }[] = [
 	{ id: "sleep", label: "Sleep", verb: "Sleeps" },

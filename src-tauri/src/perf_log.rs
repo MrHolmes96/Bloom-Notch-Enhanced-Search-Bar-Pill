@@ -42,10 +42,14 @@ pub fn note_to(file: &str, line: &str) {
         .append(true)
         .open(&path)
     {
-        let _ = writeln!(
-            file,
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {line}",
-            time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
+        // In one go: Bloom's helper processes write to the same files, and
+        // lines written piece by piece ended up mixed into each other.
+        let _ = file.write_all(
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {line}\n",
+                time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
+            )
+            .as_bytes(),
         );
     }
 }
