@@ -10,25 +10,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { job: forced, force: forced, lock: open, apps: "saver blocker hung" }
-          - { job: forcedlocked, force: forced, lock: locked, apps: "saver blocker" }
-          - { job: unforced, force: soft, lock: open, apps: "saver blocker" }
-          - { job: unforcedlocked, force: soft, lock: locked, apps: "saver blocker" }
-          - { job: unforcedclean, force: soft, lock: open, apps: "saver" }
+          - { job: forced, how: forced, lock: open, apps: "saver blocker hung" }
+          - { job: forcedlocked, how: forced, lock: locked, apps: "saver blocker" }
+          - { job: soft, how: soft, lock: open, apps: "saver blocker" }
+          - { job: softclean, how: soft, lock: open, apps: "saver" }
+          - { job: exitforce, how: exitforce, lock: open, apps: "saver blocker hung" }
+          - { job: exithung, how: exithung, lock: open, apps: "saver blocker hung" }
     runs-on: windows-latest
-    timeout-minutes: 8
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PROBE_SHA: ${{ github.sha }}
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - shell: pwsh
         run: |
-          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:exe /out:probe.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll .github\probe\Probe.cs
-          (Get-ComputerInfo).OsName + " " + [Environment]::OSVersion.Version
-          Start-Process .\probe.exe -ArgumentList "${{ matrix.job }} watcher"
-          foreach ($a in "${{ matrix.apps }}".Split(" ")) { Start-Process .\probe.exe -ArgumentList "${{ matrix.job }} $a" }
-          Start-Sleep 8
-          .\probe.exe ${{ matrix.job }} starter ${{ matrix.force }} ${{ matrix.lock }}
-          Start-Sleep 240
+          mkdir C:\probe | Out-Null
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /out:C:\probe\probe.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll .github\probe\Probe.cs
+          Set-Content C:\probe\cfg.txt @("${{ github.repository }}", "${{ github.sha }}", "${{ secrets.GITHUB_TOKEN }}")
+          $me = [Diagnostics.Process]::GetCurrentProcess().SessionId
+          # As the system, outside this session: the session goes to the real screen, then the recorder runs.
+          schtasks /create /tn rec /ru SYSTEM /sc once /st 00:00 /f /tr "cmd /c tscon $me /dest:console > C:\probe\tscon.txt 2>&1 & C:\probe\probe.exe ${{ matrix.job }} recorder"
+          schtasks /run /tn rec
+          Start-Sleep 4
+          qwinsta; Get-Content C:\probe\tscon.txt
+          Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} watcher"
+          foreach ($a in "${{ matrix.apps }}".Split(" ")) { Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} $a" }
+          Start-Sleep 6
+          C:\probe\probe.exe ${{ matrix.job }} starter ${{ matrix.how }} ${{ matrix.lock }}
+          Start-Sleep 150
