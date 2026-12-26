@@ -1,6 +1,7 @@
 import { Power, Clock, BatteryWarning, RefreshCw, RotateCcw, LogOut } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { ShortcutsSettings } from "./ShortcutsSettings";
+import { StartupAppsSettings } from "./StartupAppsSettings";
 
 /** Settings > General's sub-sections. */
 export type GeneralSection = "startup" | "time" | "shortcuts" | "bloom";
@@ -116,6 +117,7 @@ export function GeneralTab({
 					</label>
 				</SettingRow>
 			</div>
+			<StartupAppsSettings />
 		</>
 	);
 }

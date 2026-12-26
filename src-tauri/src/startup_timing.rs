@@ -100,6 +100,13 @@ fn append(line: &str) {
     }
 }
 
+/// Whether this process started as part of signing in, not later by hand.
+pub fn with_windows() -> bool {
+    sign_in_ticks()
+        .zip(process_start_ticks())
+        .is_some_and(|(sign_in, process)| seconds(process - sign_in) < 600.0)
+}
+
 /// Starts this process's block: `who` is what started it ("Bloom, started by
 /// its startup task", "Portals launcher (administrator)").
 pub fn begin(who: &str) {
