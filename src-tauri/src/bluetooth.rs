@@ -1028,7 +1028,8 @@ mod tests {
     #[test]
     fn maps_classic_classes() {
         // Major class in bits 8-12, minor in bits 2-7.
-        assert_eq!(classic_kind(0x24_0404), "audio");
+        assert_eq!(classic_kind(0x24_0404), "headset");
+        assert_eq!(classic_kind(0x24_0400), "audio");
         assert_eq!(classic_kind(0x5A_020C), "phone");
         assert_eq!(classic_kind(0x00_0540), "keyboard");
         assert_eq!(classic_kind(0x00_0580), "mouse");
