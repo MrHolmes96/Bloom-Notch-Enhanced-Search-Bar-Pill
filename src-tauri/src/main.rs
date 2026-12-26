@@ -436,6 +436,7 @@ fn main() {
             bluetooth::bluetooth_unpair
         ])
         .setup(move |app| {
+            tray_host::know_config_dir(app.handle());
             startup_timing::mark("Bloom's windows made; setting up");
             init_taskbar_marker(app.handle());
             // Populate the settings cache before anything else: a webview can
