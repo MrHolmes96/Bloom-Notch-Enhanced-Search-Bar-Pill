@@ -1,12 +1,6 @@
-//! Which apps start with Windows, exactly when that changes (written to
-//! `startup-apps.log`, in diagnostics), and holding the ones the user chose.
-//!
-//! Any program may write any startup entry and its switch: Windows has no lock
-//! for them. Apps switch themselves back on when they run or update, or lose
-//! their entry. An app the user set to "Always on" or "Always off" (Settings >
-//! General > Startup, kept in `bloom-startup-keep`) is put back as soon as
-//! anything else changes it. The rest Bloom only looks at: it never changes
-//! the entry of an app the user didn't choose, and never closes an app.
+//! Which apps start with Windows, and exactly when that changes, written to
+//! `startup-apps.log` (in diagnostics). Bloom only looks: it never changes
+//! another app's entry.
 //!
 //! Windows keeps an app's startup entry in a `Run` key and the switch of
 //! Settings > Apps > Startup in `StartupApproved` beside it; switching an app
@@ -18,18 +12,15 @@
 //! app, Windows or a restart did it.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW,
-    RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_BINARY,
-    REG_EXPAND_SZ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, REG_SZ,
+    RegCloseKey, RegEnumValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET,
+    REG_NOTIFY_CHANGE_NAME,
 };
 
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -51,33 +42,9 @@ struct Entry {
     /// Its program's file name, lower case.
     #[serde(default)]
     exe: String,
-    /// What Windows runs, as the entry has it.
-    #[serde(default)]
-    command: String,
 }
 
 type Apps = BTreeMap<String, Entry>;
-
-/// How the user wants an app to start.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
-struct Kept {
-    on: bool,
-    /// The entry's command as last seen working, to put a lost entry back.
-    #[serde(default)]
-    command: String,
-}
-
-type Keep = BTreeMap<String, Kept>;
-
-/// The setting the user's choices are kept in (JSON).
-const KEEP: &str = "bloom-startup-keep";
-/// Marks an entry of all users in `Apps`. Only an administrator can change
-/// those, so they are shown but can't be held.
-const ALL_USERS: &str = " (all users)";
-/// Bloom's own entry (see `startup.rs`), which has its own switch.
-const OWN: &str = "bloom";
-
-static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct Seen {
@@ -195,55 +162,19 @@ fn switch(data: &[u8]) -> (bool, Option<u64>) {
     (on, off_at)
 }
 
-/// An entry's command as its program and the rest.
-fn split(command: &str) -> (&str, &str) {
+/// The program's file name in an entry's command, lower case.
+fn exe_of(command: &str) -> String {
     let command = command.trim_end_matches('\0').trim();
-    if let Some(quoted) = command.strip_prefix('"') {
-        quoted.split_once('"').unwrap_or((quoted, ""))
+    let path = if let Some(quoted) = command.strip_prefix('"') {
+        quoted.split('"').next().unwrap_or("")
     } else {
         // Not in quotes: up to ".exe", as a path may have spaces.
         match command.to_ascii_lowercase().find(".exe") {
-            Some(at) => command.split_at(at + 4),
-            None => command.split_once(' ').unwrap_or((command, "")),
+            Some(at) => &command[..at + 4],
+            None => command.split(' ').next().unwrap_or(""),
         }
-    }
-}
-
-/// The program's file name in an entry's command, lower case.
-fn exe_of(command: &str) -> String {
-    split(command)
-        .0
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or("")
-        .to_lowercase()
-}
-
-/// The program's full path, with `%...%` filled in; none when the entry
-/// doesn't give one ("rundll32 ...").
-fn program(command: &str) -> Option<PathBuf> {
-    use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
-    let given = split(command).0;
-    let path = if given.contains('%') {
-        let given = wide(given);
-        let mut full = [0u16; 2048];
-        let len =
-            unsafe { ExpandEnvironmentStringsW(PCWSTR(given.as_ptr()), Some(&mut full)) } as usize;
-        if len == 0 || len > full.len() {
-            return None;
-        }
-        String::from_utf16_lossy(&full[..len - 1])
-    } else {
-        given.to_string()
     };
-    let path = PathBuf::from(path);
-    path.is_absolute().then_some(path)
-}
-
-/// Whether what an entry starts is still on this PC (taken to be when the
-/// entry doesn't say where it is).
-fn is_there(command: &str) -> bool {
-    !command.is_empty() && program(command).is_none_or(|path| path.is_file())
+    path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()
 }
 
 fn text_of(data: &[u8]) -> String {
@@ -259,12 +190,17 @@ fn read() -> Apps {
     let mut apps = Apps::new();
     for (root, run, switches, all_users) in [
         (HKEY_CURRENT_USER, RUN, [APPROVED, APPROVED_32], ""),
-        (HKEY_LOCAL_MACHINE, RUN, [APPROVED, APPROVED_32], ALL_USERS),
+        (
+            HKEY_LOCAL_MACHINE,
+            RUN,
+            [APPROVED, APPROVED_32],
+            " (all users)",
+        ),
         (
             HKEY_LOCAL_MACHINE,
             RUN_32,
             [APPROVED_32, APPROVED],
-            ALL_USERS,
+            " (all users)",
         ),
     ] {
         let Some(key) = Key::open(root, run, false) else {
@@ -279,189 +215,17 @@ fn read() -> Apps {
                 .iter()
                 .find_map(|key| key.value(&name))
                 .map_or((true, None), |data| switch(&data));
-            let command = text_of(&command).trim_end_matches('\0').to_string();
             apps.insert(
                 format!("{name}{all_users}"),
                 Entry {
                     on,
                     off_at,
-                    exe: exe_of(&command),
-                    command,
+                    exe: exe_of(&text_of(&command)),
                 },
             );
         }
     }
     apps
-}
-
-/// What has to be done so an app starts as the user chose.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Fix {
-    SwitchOn,
-    SwitchOff,
-    /// The entry is gone, or starts a program that is: written again.
-    Entry,
-}
-
-fn fix(kept: &Kept, now: Option<&Entry>, there: impl Fn(&str) -> bool) -> Option<Fix> {
-    match (kept.on, now) {
-        // Without an entry it doesn't start: off is off.
-        (false, now) => now.is_some_and(|entry| entry.on).then_some(Fix::SwitchOff),
-        // An app that was uninstalled isn't brought back.
-        (true, None) => there(&kept.command).then_some(Fix::Entry),
-        (true, Some(entry)) if !there(&entry.command) && there(&kept.command) => Some(Fix::Entry),
-        (true, Some(entry)) => (!entry.on).then_some(Fix::SwitchOn),
-    }
-}
-
-fn write(path: &str, name: &str, kind: u32, data: &[u8]) -> bool {
-    let (path, name) = (wide(path), wide(name));
-    unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(path.as_ptr()),
-            PCWSTR(name.as_ptr()),
-            kind,
-            Some(data.as_ptr() as *const _),
-            data.len() as u32,
-        )
-    }
-    .is_ok()
-}
-
-/// Sets Windows' switch the way Settings > Apps > Startup does: on, or off
-/// with the time.
-fn write_switch(approved: &str, name: &str, on: bool, at: u64) -> bool {
-    let mut data = [0u8; 12];
-    data[0] = if on { 2 } else { 3 };
-    if !on {
-        data[4..].copy_from_slice(&at.to_le_bytes());
-    }
-    write(approved, name, REG_BINARY.0, &data)
-}
-
-fn write_entry(run: &str, name: &str, command: &str) -> bool {
-    let kind = if command.contains('%') {
-        REG_EXPAND_SZ
-    } else {
-        REG_SZ
-    };
-    let data: Vec<u8> = wide(command)
-        .into_iter()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    write(run, name, kind.0, &data)
-}
-
-/// Does what `fix` said, for this user's entries.
-fn put_back(run: &str, approved: &str, name: &str, kept: &Kept, fix: Fix) -> bool {
-    match fix {
-        Fix::SwitchOn => write_switch(approved, name, true, 0),
-        Fix::SwitchOff => write_switch(approved, name, false, now()),
-        Fix::Entry => {
-            write_entry(run, name, &kept.command) && write_switch(approved, name, true, 0)
-        }
-    }
-}
-
-fn kept() -> Keep {
-    APP.get()
-        .and_then(|app| crate::utils::get_setting_str(app, KEEP))
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn save_kept(keep: &Keep) -> Result<(), String> {
-    let app = APP.get().ok_or("Bloom is still starting")?;
-    let text = serde_json::to_string(keep).map_err(|e| e.to_string())?;
-    crate::commands::save_setting(app.clone(), KEEP.into(), serde_json::Value::String(text))
-}
-
-/// Whether an entry may be put back once more: at most five times a minute,
-/// so Bloom and an app that insists don't write against each other for ever.
-fn once_more(times: &mut Vec<Instant>, now: Instant) -> bool {
-    times.retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(60));
-    let may = times.len() < 5;
-    if may {
-        times.push(now);
-    }
-    may
-}
-
-/// An app was left as it is for now (see `hold`): look again later.
-static LATER: AtomicBool = AtomicBool::new(false);
-
-/// Whether an entry that is gone may be put back: only once it has been gone
-/// for a while, as an uninstaller removes the entry before the program.
-fn gone_long_enough(since: &mut Option<Instant>, now: Instant) -> bool {
-    let first = *since.get_or_insert(now);
-    now.saturating_duration_since(first) >= Duration::from_secs(15)
-}
-
-/// Puts every app the user chose back the way they chose it (a lost entry
-/// after a while, unless there is no later: `at_once`). Returns how many it
-/// changed, and the ones that start with Windows again because of it.
-fn hold(keep: &Keep, apps: &Apps, at_once: bool) -> (usize, Vec<String>) {
-    static TIMES: Mutex<BTreeMap<String, Vec<Instant>>> = Mutex::new(BTreeMap::new());
-    static GONE: Mutex<BTreeMap<String, Option<Instant>>> = Mutex::new(BTreeMap::new());
-    let mut done = 0;
-    let mut on_again = Vec::new();
-    for (name, kept) in keep {
-        let fix = fix(kept, apps.get(name), is_there);
-        if let Ok(mut gone) = GONE.lock() {
-            if fix != Some(Fix::Entry) {
-                gone.remove(name);
-            } else if !at_once
-                && !gone_long_enough(gone.entry(name.clone()).or_default(), Instant::now())
-            {
-                LATER.store(true, Ordering::Relaxed);
-                continue;
-            }
-        }
-        let Some(fix) = fix else {
-            continue;
-        };
-        let may = TIMES.lock().is_ok_and(|mut times| {
-            once_more(times.entry(name.clone()).or_default(), Instant::now())
-        });
-        if !may {
-            if !LATER.swap(true, Ordering::Relaxed) {
-                log(&format!(
-                    "  {name}: something changes it again and again; Bloom tries again later"
-                ));
-            }
-            continue;
-        }
-        let what = match fix {
-            Fix::SwitchOn => "switched on again",
-            Fix::SwitchOff => "switched off again",
-            Fix::Entry => "entry put back, on",
-        };
-        if put_back(RUN, APPROVED, name, kept, fix) {
-            log(&format!("  {name}: {what}, as chosen in Bloom"));
-            done += 1;
-            if kept.on {
-                on_again.push(name.clone());
-            }
-        } else {
-            log(&format!("  {name}: Windows didn't let Bloom change it"));
-        }
-    }
-    (done, on_again)
-}
-
-/// Whether a change was the user's own: made with Windows' Settings or Task
-/// Manager in front, and not by an app that had just started.
-fn by_user(front: &str, exe: &str, running: &[(String, u64)], now: u64) -> bool {
-    const JUST: u64 = 30 * 10_000_000;
-    let front = front.to_lowercase();
-    let started = running
-        .iter()
-        .filter(|(name, started)| name == exe && *started > 0)
-        .map(|(_, started)| *started)
-        .min();
-    matches!(front.as_str(), "systemsettings.exe" | "taskmgr.exe")
-        && started.is_none_or(|started| now.saturating_sub(started) >= JUST)
 }
 
 /// Year, month and day of a day counted from 1970.
@@ -591,45 +355,20 @@ fn running() -> Vec<(String, u64)> {
 }
 
 fn in_front() -> String {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     unsafe {
-        let program = |window| {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(window, Some(&mut pid));
-            crate::commands::process_image_path(pid)
-                .and_then(|path| path.rsplit('\\').next().map(str::to_string))
-        };
-        let window = GetForegroundWindow();
-        let name = program(window);
-        if name
-            .as_deref()
-            .is_some_and(|name| name.eq_ignore_ascii_case("ApplicationFrameHost.exe"))
-        {
-            // Windows' frame around an app (its Settings): the app is inside.
-            let inside = FindWindowExW(
-                Some(window),
-                None,
-                windows::core::w!("Windows.UI.Core.CoreWindow"),
-                PCWSTR::null(),
-            );
-            if let Some(name) = inside.ok().and_then(program) {
-                return name;
-            }
-        }
-        name
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        crate::commands::process_image_path(pid)
     }
+    .and_then(|path| path.rsplit('\\').next().map(str::to_string))
     .unwrap_or_else(|| "nothing".into())
 }
 
 /// What went on around a change: who was in front, what had just started.
-fn around(
-    names: &[(String, Option<Entry>, Option<Entry>)],
-    front: &str,
-    running: &[(String, u64)],
-) -> String {
+fn around(names: &[(String, Option<Entry>, Option<Entry>)]) -> String {
     const JUST: u64 = 20 * 10_000_000;
+    let running = running();
     let now = now();
     let own: Vec<String> = names
         .iter()
@@ -658,7 +397,8 @@ fn around(
         .collect();
     let just: Vec<&str> = just.into_iter().take(12).collect();
     format!(
-        "in front: {front}; {}; started in the last 20 s: {}",
+        "in front: {}; {}; started in the last 20 s: {}",
+        in_front(),
         if own.is_empty() {
             "its program isn't known".to_string()
         } else {
@@ -686,10 +426,11 @@ fn remember(apps: Apps) {
     }
 }
 
-fn last_apps() -> Option<Apps> {
+fn last_apps() -> Apps {
     LAST.lock()
         .ok()
         .and_then(|last| last.as_ref().map(|seen| seen.apps.clone()))
+        .unwrap_or_default()
 }
 
 fn list(apps: &Apps) -> String {
@@ -699,199 +440,23 @@ fn list(apps: &Apps) -> String {
         .join("; ")
 }
 
-/// One look, or one change to the user's choices, at a time.
-static ONE: Mutex<()> = Mutex::new(());
-
-/// Looks again, writes down what changed, and puts back what the user chose
-/// otherwise. Returns the apps that start with Windows again because of it.
-fn look(at_once: bool) -> Vec<String> {
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut apps = read();
-    let changed = last_apps().map_or_else(Vec::new, |last| changes(&last, &apps));
-    let mut keep = kept();
-    let before = keep.clone();
-    if !changed.is_empty() {
-        let (front, running) = (in_front(), running());
-        for (name, old, new) in &changed {
-            log(&format!(
-                "{name}: {} -> {}",
-                state(old.as_ref()),
-                state(new.as_ref())
-            ));
-        }
-        log(&format!("  {}", around(&changed, &front, &running)));
-        // Switched in Windows' own Settings or Task Manager: that is the
-        // user's choice from now on.
-        for (name, _, new) in &changed {
-            let (Some(kept), Some(new)) = (keep.get_mut(name), new) else {
-                continue;
-            };
-            if kept.on != new.on && by_user(&front, &new.exe, &running, now()) {
-                kept.on = new.on;
-                log(&format!(
-                    "  {name}: you switched it in Windows, so Bloom keeps it {}",
-                    if new.on { "on" } else { "off" }
-                ));
-            }
-        }
-    }
-    let (done, on_again) = hold(&keep, &apps, at_once);
-    if done > 0 {
-        apps = read();
-    }
-    // An update may move an app: its working command is what to put back.
-    for (name, kept) in &mut keep {
-        if let Some(entry) = apps.get(name) {
-            if entry.command != kept.command && is_there(&entry.command) {
-                kept.command = entry.command.clone();
-            }
-        }
-    }
-    if keep != before {
-        let _ = save_kept(&keep);
-    }
-    if done > 0 || !changed.is_empty() {
-        remember(apps);
-        if let Some(app) = APP.get() {
-            use tauri::Emitter;
-            let _ = app.emit("startup-apps-changed", ());
-        }
-    }
-    on_again
-}
-
-/// Windows had already passed an app by at sign-in when Bloom put its entry
-/// back: it is started once, if Windows didn't start it after all.
-fn start_missed(names: Vec<String>) {
-    if names.is_empty() || !crate::startup_timing::with_windows() {
+/// Looks again, and writes down what changed.
+fn look() {
+    let apps = read();
+    let changed = changes(&last_apps(), &apps);
+    if changed.is_empty() {
         return;
     }
-    let _ = std::thread::Builder::new()
-        .name("bloom-startup-missed".into())
-        .spawn(move || {
-            // Windows starts its startup apps over the first minute or so.
-            std::thread::sleep(Duration::from_secs(120));
-            let (keep, running) = (kept(), running());
-            for name in names {
-                let Some(kept) = keep.get(&name).filter(|kept| kept.on) else {
-                    continue;
-                };
-                let exe = exe_of(&kept.command);
-                if running.iter().any(|(running, _)| *running == exe) {
-                    continue;
-                }
-                let started = run(&kept.command);
-                log(&format!(
-                    "{name}: Windows didn't start it at this sign-in; {}",
-                    if started {
-                        "Bloom started it"
-                    } else {
-                        "Bloom couldn't start it either"
-                    }
-                ));
-            }
-        });
-}
-
-/// Runs an entry's command.
-fn run(command: &str) -> bool {
-    use std::os::windows::process::CommandExt;
-    let Some(path) = program(command) else {
-        return false;
-    };
-    let mut start = std::process::Command::new(&path);
-    if let Some(folder) = path.parent().filter(|folder| *folder != Path::new("")) {
-        start.current_dir(folder);
-    }
-    start.raw_arg(split(command).1.trim()).spawn().is_ok()
-}
-
-/// One app in Settings > General > Startup.
-#[derive(Serialize)]
-pub struct Row {
-    /// The entry's name, which is what a choice is kept under.
-    name: String,
-    exe: String,
-    on: bool,
-    /// The user's choice, if they made one.
-    keep: Option<bool>,
-    all_users: bool,
-}
-
-fn rows(apps: &Apps, keep: &Keep) -> Vec<Row> {
-    let names: std::collections::BTreeSet<&String> = apps.keys().chain(keep.keys()).collect();
-    let mut rows: Vec<Row> = names
-        .into_iter()
-        .filter(|name| !name.eq_ignore_ascii_case(OWN))
-        .map(|name| {
-            let (entry, kept) = (apps.get(name), keep.get(name));
-            Row {
-                name: name.clone(),
-                exe: entry
-                    .map(|entry| entry.exe.clone())
-                    .or_else(|| kept.map(|kept| exe_of(&kept.command)))
-                    .unwrap_or_default(),
-                on: entry.is_some_and(|entry| entry.on),
-                keep: kept.map(|kept| kept.on),
-                all_users: name.ends_with(ALL_USERS),
-            }
-        })
-        .collect();
-    // The ones Bloom can hold first.
-    rows.sort_by_key(|row| (row.all_users, row.name.to_lowercase()));
-    rows
-}
-
-#[tauri::command]
-pub async fn startup_apps_list() -> Vec<Row> {
-    tauri::async_runtime::spawn_blocking(|| rows(&read(), &kept()))
-        .await
-        .unwrap_or_default()
-}
-
-/// Windows' own Settings > Apps > Startup.
-#[tauri::command]
-pub fn open_startup_apps_settings() -> Result<(), String> {
-    crate::desktop_menu::open_uri("ms-settings:startupapps")
-}
-
-/// "Always on" (true), "Always off" (false), or no longer held (none).
-#[tauri::command]
-pub async fn startup_apps_keep(name: String, keep: Option<bool>) -> Result<Vec<Row>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if name.ends_with(ALL_USERS) || name.eq_ignore_ascii_case(OWN) {
-            return Err("Bloom can't hold this one".to_string());
-        }
-        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut all = kept();
-        match keep {
-            Some(on) => {
-                let command = read()
-                    .remove(&name)
-                    .map(|entry| entry.command)
-                    .or_else(|| all.get(&name).map(|kept| kept.command.clone()))
-                    .ok_or("This app has no startup entry any more")?;
-                all.insert(name.clone(), Kept { on, command });
-            }
-            None => {
-                all.remove(&name);
-            }
-        }
-        save_kept(&all)?;
-        drop(one);
+    let around = around(&changed);
+    for (name, old, new) in &changed {
         log(&format!(
-            "{name}: chosen in Bloom's settings: {}",
-            match keep {
-                Some(true) => "always on",
-                Some(false) => "always off",
-                None => "left to Windows",
-            }
+            "{name}: {} -> {}",
+            state(old.as_ref()),
+            state(new.as_ref())
         ));
-        look(true);
-        Ok(rows(&read(), &kept()))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }
+    log(&format!("  {around}"));
+    remember(apps);
 }
 
 /// Windows signs out or shuts down: how the entries were at that moment
@@ -902,7 +467,7 @@ pub fn session_end() {
 }
 
 fn write_session_end() {
-    look(true);
+    look();
     let apps = read();
     log(&format!(
         "Windows signs out or shuts down. Startup apps now: {}",
@@ -911,8 +476,7 @@ fn write_session_end() {
     remember(apps);
 }
 
-pub fn start(app: tauri::AppHandle) {
-    let _ = APP.set(app);
+pub fn start() {
     let _ = std::thread::Builder::new()
         .name("bloom-startup-apps".into())
         .spawn(|| {
@@ -946,7 +510,6 @@ pub fn start(app: tauri::AppHandle) {
             }
             log(&format!("Startup apps now: {}", list(&apps)));
             remember(apps);
-            start_missed(look(true));
             watch();
         });
 }
@@ -975,21 +538,10 @@ fn watch() {
         }
     }
     // Anything that changed before Windows was asked.
-    look(false);
+    look();
     while !watched.is_empty() {
         let events: Vec<HANDLE> = watched.iter().map(|(_, event)| *event).collect();
-        let wait = if LATER.load(Ordering::Relaxed) {
-            20_000
-        } else {
-            INFINITE
-        };
-        let answer = unsafe { WaitForMultipleObjects(&events, false, wait) };
-        if answer == WAIT_TIMEOUT {
-            LATER.store(false, Ordering::Relaxed);
-            look(false);
-            continue;
-        }
-        let index = answer.0 as usize;
+        let index = unsafe { WaitForMultipleObjects(&events, false, INFINITE) }.0 as usize;
         if index >= watched.len() {
             return;
         }
@@ -1003,7 +555,7 @@ fn watch() {
         }
         // An entry and its switch are often written one after the other.
         std::thread::sleep(std::time::Duration::from_millis(250));
-        look(false);
+        look();
     }
 }
 
@@ -1072,7 +624,6 @@ mod tests {
             on,
             off_at,
             exe: String::new(),
-            command: String::new(),
         };
         let before = Apps::from([
             ("SoundSwitch".to_string(), entry(true, None)),
@@ -1092,190 +643,5 @@ mod tests {
             .collect();
         assert_eq!(changed, ["Gone", "New", "SoundSwitch", "ePOE Overlay"]);
         assert!(changes(&after, &after).is_empty());
-    }
-
-    #[test]
-    fn the_program_and_its_arguments() {
-        assert_eq!(
-            split("\"C:\\Program Files\\A\\a.exe\" --hidden\0"),
-            ("C:\\Program Files\\A\\a.exe", " --hidden")
-        );
-        assert_eq!(
-            split("C:\\Program Files\\SoundSwitch\\SoundSwitch.exe"),
-            ("C:\\Program Files\\SoundSwitch\\SoundSwitch.exe", "")
-        );
-        assert_eq!(program("rundll32 something"), None);
-        assert!(is_there("%SystemRoot%\\System32\\cmd.exe /k"));
-        assert!(is_there("\"C:\\Windows\\System32\\cmd.exe\" /k"));
-        assert!(is_there("rundll32 something"));
-        assert!(!is_there("C:\\Nowhere\\gone.exe"));
-        assert!(!is_there(""));
-    }
-
-    fn entry_of(on: bool, command: &str) -> Entry {
-        Entry {
-            on,
-            off_at: None,
-            exe: exe_of(command),
-            command: command.into(),
-        }
-    }
-
-    #[test]
-    fn what_has_to_be_put_back() {
-        let there = |command: &str| command == "here.exe" || command == "moved.exe";
-        let kept = |on, command: &str| Kept {
-            on,
-            command: command.into(),
-        };
-        let always_on = kept(true, "here.exe");
-        // As chosen, or updated to another place: left alone.
-        assert_eq!(
-            fix(&always_on, Some(&entry_of(true, "here.exe")), there),
-            None
-        );
-        assert_eq!(
-            fix(&always_on, Some(&entry_of(true, "moved.exe")), there),
-            None
-        );
-        // Switched off, removed, or pointing at a copy that is gone.
-        assert_eq!(
-            fix(&always_on, Some(&entry_of(false, "here.exe")), there),
-            Some(Fix::SwitchOn)
-        );
-        assert_eq!(fix(&always_on, None, there), Some(Fix::Entry));
-        assert_eq!(
-            fix(&always_on, Some(&entry_of(true, "old.exe")), there),
-            Some(Fix::Entry)
-        );
-        // Uninstalled: not brought back.
-        assert_eq!(fix(&kept(true, "gone.exe"), None, there), None);
-        // Always off: only an entry that is on is touched.
-        let always_off = kept(false, "here.exe");
-        assert_eq!(
-            fix(&always_off, Some(&entry_of(true, "here.exe")), there),
-            Some(Fix::SwitchOff)
-        );
-        assert_eq!(
-            fix(&always_off, Some(&entry_of(false, "here.exe")), there),
-            None
-        );
-        assert_eq!(fix(&always_off, None, there), None);
-    }
-
-    #[test]
-    fn whose_change_it_was() {
-        const SECOND: u64 = 10_000_000;
-        let running = |ago: u64| vec![("app.exe".to_string(), 1000 * SECOND - ago * SECOND)];
-        let mine =
-            |front, running: &[(String, u64)]| by_user(front, "app.exe", running, 1000 * SECOND);
-        assert!(mine("SystemSettings.exe", &running(600)));
-        assert!(mine("Taskmgr.exe", &[]));
-        // The app itself, or anything else, in front.
-        assert!(!mine("app.exe", &running(600)));
-        assert!(!mine("explorer.exe", &[]));
-        // The app had just started with Settings open: that was the app.
-        assert!(!mine("SystemSettings.exe", &running(3)));
-    }
-
-    #[test]
-    fn no_endless_fight() {
-        let start = Instant::now();
-        let mut times = Vec::new();
-        for second in 0..5 {
-            assert!(once_more(&mut times, start + Duration::from_secs(second)));
-        }
-        assert!(!once_more(&mut times, start + Duration::from_secs(6)));
-        assert!(once_more(&mut times, start + Duration::from_secs(61)));
-    }
-
-    #[test]
-    fn uninstalling_is_left_alone() {
-        let start = Instant::now();
-        let mut since = None;
-        assert!(!gone_long_enough(&mut since, start));
-        assert!(!gone_long_enough(
-            &mut since,
-            start + Duration::from_secs(5)
-        ));
-        assert!(gone_long_enough(
-            &mut since,
-            start + Duration::from_secs(20)
-        ));
-    }
-
-    #[test]
-    fn starts_what_an_entry_says() {
-        assert!(run("\"C:\\Windows\\System32\\cmd.exe\" /c exit"));
-        assert!(run("%SystemRoot%\\System32\\cmd.exe /c exit"));
-        assert!(!run("C:\\Nowhere\\gone.exe --hidden"));
-    }
-
-    /// Against Windows' real registry, in keys of its own: what Bloom writes
-    /// is read back the way Windows writes it.
-    #[test]
-    fn put_back_in_the_registry() {
-        const HERE: &str = "Software\\Bloom tests\\startup apps";
-        let run = format!("{HERE}\\Run");
-        let approved = format!("{HERE}\\Approved");
-        let cmd = "C:\\Windows\\System32\\cmd.exe";
-        let see = || {
-            let entry = Key::open(HKEY_CURRENT_USER, &run, false)
-                .and_then(|key| key.value("App"))
-                .map(|data| text_of(&data));
-            let on = Key::open(HKEY_CURRENT_USER, &approved, false)
-                .and_then(|key| key.value("App"))
-                .map(|data| (data.len(), switch(&data)));
-            (entry, on)
-        };
-        let kept = Kept {
-            on: true,
-            command: cmd.into(),
-        };
-        // Lost altogether.
-        assert!(put_back(&run, &approved, "App", &kept, Fix::Entry));
-        assert_eq!(see(), (Some(format!("{cmd}\0")), Some((12, (true, None)))));
-        // Off, with the time as Windows notes it; the entry stays.
-        let before = now();
-        assert!(put_back(&run, &approved, "App", &kept, Fix::SwitchOff));
-        let (entry, off) = see();
-        assert_eq!(entry, Some(format!("{cmd}\0")));
-        let (12, (false, Some(at))) = off.expect("a switch") else {
-            panic!("not switched off");
-        };
-        assert!(at >= before && at <= now());
-        // And on again.
-        assert!(put_back(&run, &approved, "App", &kept, Fix::SwitchOn));
-        assert_eq!(see().1, Some((12, (true, None))));
-        let path = wide("Software\\Bloom tests");
-        unsafe {
-            let _ = windows::Win32::System::Registry::RegDeleteTreeW(
-                HKEY_CURRENT_USER,
-                PCWSTR(path.as_ptr()),
-            );
-        }
-    }
-
-    #[test]
-    fn the_list_in_settings() {
-        let apps = Apps::from([
-            ("bloom".to_string(), entry_of(true, "bloom.exe")),
-            ("Steam".to_string(), entry_of(true, "steam.exe")),
-            ("Audio (all users)".to_string(), entry_of(true, "audio.exe")),
-        ]);
-        let keep = Keep::from([(
-            "SoundSwitch".to_string(),
-            Kept {
-                on: true,
-                command: "C:\\A\\SoundSwitch.exe".into(),
-            },
-        )]);
-        let rows = rows(&apps, &keep);
-        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
-        // Not Bloom itself; a chosen app stays listed without its entry.
-        assert_eq!(names, ["SoundSwitch", "Steam", "Audio (all users)"]);
-        assert_eq!((rows[0].on, rows[0].keep), (false, Some(true)));
-        assert_eq!(rows[0].exe, "soundswitch.exe");
-        assert!(rows[2].all_users);
     }
 }

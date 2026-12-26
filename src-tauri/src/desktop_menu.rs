@@ -1114,7 +1114,7 @@ unsafe fn classic_menu(point: POINT) -> Result<(), String> {
     result
 }
 
-pub(crate) fn open_uri(uri: &str) -> Result<(), String> {
+fn open_uri(uri: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let uri = wide(uri);

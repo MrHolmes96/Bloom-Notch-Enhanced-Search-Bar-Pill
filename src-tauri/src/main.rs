@@ -256,9 +256,6 @@ fn main() {
             double_click_tray_icon,
             startup::startup_enabled,
             startup::startup_set,
-            startup_apps::startup_apps_list,
-            startup_apps::startup_apps_keep,
-            startup_apps::open_startup_apps_settings,
             show_tray_context_menu,
             activate_tray_icon,
             open_system_action,
@@ -591,7 +588,7 @@ fn main() {
             perf_log::watch_main_thread(app.handle().clone());
             // Keep awake and the sleep timer, as left before a restart.
             awake::start(app.handle().clone());
-            startup_apps::start(app.handle().clone());
+            startup_apps::start();
             // The installed-apps list (for the search bar) after the start.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_secs(4));
