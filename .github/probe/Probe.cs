@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 // Throwaway: records what Windows tells apps during a shut down.
 class Probe : Form {
@@ -20,7 +21,7 @@ class Probe : Form {
   [StructLayout(LayoutKind.Sequential, Pack = 1)] struct TP { public int c; public long l; public int a; }
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr t, bool d, ref TP n, int l, IntPtr p, IntPtr r);
 
-  static string job, role;
+  static string job, role; static int boot;
   static readonly object gate = new object();
   static void Say(string what) {
     string line = DateTime.UtcNow.ToString("HH:mm:ss.fff") + "\t" + role + "\t" + what;
@@ -36,12 +37,34 @@ class Probe : Form {
       var cfg = File.ReadAllLines("C:\\probe\\cfg.txt");
       var r = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + cfg[0] + "/statuses/" + cfg[1]);
       r.Method = "POST"; r.UserAgent = "probe"; r.Timeout = 4000; r.Headers["Authorization"] = "Bearer " + cfg[2];
-      byte[] b = Encoding.UTF8.GetBytes("{\"state\":\"success\",\"context\":\"v2/" + job + "/" + i.ToString("000") + "\",\"description\":\"" + text.Replace("\t", " ").Replace("\"", "'") + "\"}");
+      byte[] b = Encoding.UTF8.GetBytes("{\"state\":\"success\",\"context\":\"v3/" + job + "/" + (Environment.TickCount / 1000 < 0 ? 0 : boot) + "/" + i.ToString("000") + "\",\"description\":\"" + text.Replace("\t", " ").Replace("\"", "'") + "\"}");
       r.ContentLength = b.Length; using (var st = r.GetRequestStream()) st.Write(b, 0, b.Length);
       using (r.GetResponse()) {} return;
     } catch (Exception) { Thread.Sleep(150); }
   }
+  static string Run(string exe, string args) {
+    var i = new ProcessStartInfo(exe, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+    using (var p = Process.Start(i)) { string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd(); p.WaitForExit(); return System.Text.RegularExpressions.Regex.Replace(o, "\\s+", " ").Trim(); }
+  }
+  const string RUN = "Software\\Microsoft\\Windows\\CurrentVersion\\Run", APPROVED = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+  // A startup entry, on or off, as an app and Settings write them.
+  static void SetStartup(string name, bool on) {
+    using (var k = Registry.CurrentUser.CreateSubKey(RUN)) k.SetValue(name, "\"C:\\probe\\" + name + ".exe\"");
+    using (var k = Registry.CurrentUser.CreateSubKey(APPROVED)) k.SetValue(name, on ? new byte[] {2,0,0,0,0,0,0,0,0,0,0,0} : new byte[] {3,0,0,0,1,2,3,4,5,6,7,8}, RegistryValueKind.Binary);
+  }
+  static void AfterRestart() {
+    role = "after"; Say("PC restarted; saved files: " + string.Join(",", Array.ConvertAll(Directory.GetFiles("C:\\probe", "saved-*"), Path.GetFileName)));
+    string root = null;
+    foreach (var n in Registry.Users.GetSubKeyNames()) if (n.StartsWith("S-1-5-21") && !n.EndsWith("_Classes")) root = n;
+    if (root == null) { Run("reg.exe", "load HKU\\P C:\\Users\\runneradmin\\NTUSER.DAT"); root = "P"; }
+    foreach (var name in new[] { "KeepOn", "KeepOff", "LateOn" }) {
+      object r, a; using (var k = Registry.Users.OpenSubKey(root + "\\" + RUN)) r = k == null ? null : k.GetValue(name);
+      using (var k = Registry.Users.OpenSubKey(root + "\\" + APPROVED)) a = k == null ? null : k.GetValue(name);
+      Say("startup " + name + ": entry " + (r != null ? "there" : "GONE") + ", " + (a == null ? "no switch" : ((byte[])a)[0] % 2 == 0 ? "ON" : "OFF"));
+    }
+  }
   static void Record() {
+    if (File.Exists("C:\\probe\\armed.txt")) { boot = 1; File.Delete("C:\\probe\\armed.txt"); try { AfterRestart(); } catch (Exception e) { Say("after: " + e.Message); } }
     var at = new System.Collections.Generic.Dictionary<string, long>(); int i = 0; int beat = Environment.TickCount;
     while (true) {
       var fresh = new System.Collections.Generic.List<string>();
@@ -68,7 +91,7 @@ class Probe : Form {
     }
     if (m.Msg == 0x16) {
       Say("ENDSESSION wParam=" + m.WParam + " lParam=0x" + m.LParam.ToInt64().ToString("X"));
-      if (role == "saver" && m.WParam != IntPtr.Zero) { Thread.Sleep(2000); Say("SAVED, 2 s after being told"); }
+      if (role == "saver" && m.WParam != IntPtr.Zero) { Thread.Sleep(2000); SetStartup("LateOn", true); File.WriteAllText("C:\\probe\\saved-2s", "1"); Say("SAVED, 2 s after being told"); }
       m.Result = IntPtr.Zero; return;
     }
     base.WndProc(ref m);
@@ -83,13 +106,18 @@ class Probe : Form {
     if (role == "recorder") { Record(); return; }
     if (role == "starter") {
       Privilege();
+      // Set an hour before in real life; here right before, which is harder on Windows.
+      SetStartup("KeepOn", true); SetStartup("KeepOff", false);
+      using (var d = Registry.CurrentUser.OpenSubKey("Control Panel\\Desktop")) Say("AutoEndTasks=" + d.GetValue("AutoEndTasks") + " HungAppTimeout=" + d.GetValue("HungAppTimeout") + " WaitToKillAppTimeout=" + d.GetValue("WaitToKillAppTimeout"));
+      File.WriteAllText("C:\\probe\\armed.txt", "1");
+      if (a[2] == "native") { Say("shutdown /r /t 0 (as Start > Restart)"); Process.Start("shutdown.exe", "/r /t 0"); return; }
       if (a[3] == "locked") { Say("lock: " + LockWorkStation()); Thread.Sleep(4000); }
       bool force = a[2] == "forced";
       if (a[2].StartsWith("exit")) {
-        uint how = a[2] == "exitsoft" ? 0x8u : a[2] == "exithung" ? 0x18u : 0xCu;
+        uint how = a[2] == "exitsoft" ? 0x2u : a[2] == "exithung" ? 0x12u : 0x6u;
         bool k = ExitWindowsEx(how, 0x80000000); Say("ExitWindowsEx 0x" + how.ToString("X") + ": " + k + " error=" + (k ? 0 : Marshal.GetLastWin32Error())); return;
       }
-      bool ok = InitiateSystemShutdownEx(null, "probe", 10, force, false, 0x80000000);
+      bool ok = InitiateSystemShutdownEx(null, "probe", 10, force, true, 0x80000000);
       Say("InitiateSystemShutdownEx force=" + force + " 10 s: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error()));
       return;
     }
@@ -98,8 +126,8 @@ class Probe : Form {
       SetProcessShutdownParameters(0x100, 0); Privilege();
       for (int i = 0; i < 40; i++) {
         Thread.Sleep(5000); Say("PC still on after " + (i + 1) * 5 + " s, shutting down=" + (SystemInformation.TerminalServerSession ? "ts" : "") + GetSystemMetrics(0x2000));
-        if (i == 9) { bool ok = InitiateSystemShutdownEx(null, "probe", 0, true, false, 0x80000000); Say("push 1, forced InitiateSystemShutdownEx: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error())); }
-        if (i == 12) { bool ok = ExitWindowsEx(0x8 | 0x4, 0x80000000); Say("push 2, ExitWindowsEx POWEROFF+FORCE: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error())); }
+        if (i == 9) { bool ok = InitiateSystemShutdownEx(null, "probe", 0, true, true, 0x80000000); Say("push 1, forced InitiateSystemShutdownEx: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error())); }
+        if (i == 12) { bool ok = ExitWindowsEx(0x2 | 0x4, 0x80000000); Say("push 2, ExitWindowsEx POWEROFF+FORCE: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error())); }
       }
       return;
     }

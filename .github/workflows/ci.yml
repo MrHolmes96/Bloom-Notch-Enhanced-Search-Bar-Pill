@@ -11,11 +11,13 @@ jobs:
       matrix:
         include:
           - { job: forced, how: forced, lock: open, apps: "saver blocker hung" }
-          - { job: forcedlocked, how: forced, lock: locked, apps: "saver blocker" }
+          - { job: forcedclean, how: forced, lock: locked, apps: "saver" }
           - { job: soft, how: soft, lock: open, apps: "saver blocker" }
+          - { job: softlocked, how: soft, lock: locked, apps: "saver blocker" }
           - { job: softclean, how: soft, lock: open, apps: "saver" }
-          - { job: exitforce, how: exitforce, lock: open, apps: "saver blocker hung" }
+          - { job: native, how: native, lock: open, apps: "saver" }
           - { job: exithung, how: exithung, lock: open, apps: "saver blocker hung" }
+          - { job: exitforce, how: exitforce, lock: open, apps: "saver blocker hung" }
     runs-on: windows-latest
     timeout-minutes: 7
     steps:
@@ -27,10 +29,12 @@ jobs:
           Set-Content C:\probe\cfg.txt @("${{ github.repository }}", "${{ github.sha }}", "${{ secrets.GITHUB_TOKEN }}")
           $me = [Diagnostics.Process]::GetCurrentProcess().SessionId
           # As the system, outside this session: the session goes to the real screen, then the recorder runs.
-          schtasks /create /tn rec /ru SYSTEM /sc once /st 00:00 /f /tr "C:\probe\probe.exe ${{ matrix.job }} recorder"
+          schtasks /create /tn rec /ru SYSTEM /sc onstart /f /tr "C:\probe\probe.exe ${{ matrix.job }} recorder"
           schtasks /run /tn rec
           Start-Sleep 4
           qwinsta
+          # As on a home PC: Windows waits for apps instead of ending them by itself.
+          Remove-ItemProperty "HKCU:\Control Panel\Desktop" -Name AutoEndTasks,HungAppTimeout,WaitToKillAppTimeout -ErrorAction SilentlyContinue
           Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} watcher"
           foreach ($a in "${{ matrix.apps }}".Split(" ")) { Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} $a" }
           Start-Sleep 6
