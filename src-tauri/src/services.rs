@@ -5137,6 +5137,7 @@ unsafe extern "system" fn display_monitor_proc(
         // and hidden, so the next sign-in starts without it on screen.
         WM_ENDSESSION if wparam.0 != 0 => {
             crate::utils::hand_over_taskbar("session-end");
+            crate::startup_apps::session_end();
             LRESULT(0)
         }
         // The sign-out or shutdown was called off.

@@ -452,6 +452,7 @@ pub fn export_logs(app: Option<&AppHandle>) -> Result<PathBuf, String> {
         "dock-windows.log",
         "awake.log",
         "awake.json",
+        "startup-apps.log",
         "tray-app-hidden.txt",
         "tray-icons.txt",
         "restarts.txt",

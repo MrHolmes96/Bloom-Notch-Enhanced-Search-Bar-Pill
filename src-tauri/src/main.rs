@@ -37,6 +37,7 @@ mod shelf_preview;
 mod shell_probe;
 mod snap_borders;
 mod startup;
+mod startup_apps;
 mod startup_timing;
 mod state;
 mod taskbar_progress;
@@ -586,6 +587,7 @@ fn main() {
             perf_log::watch_main_thread(app.handle().clone());
             // Keep awake and the sleep timer, as left before a restart.
             awake::start(app.handle().clone());
+            startup_apps::start();
             // The installed-apps list (for the search bar) after the start.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_secs(4));
@@ -713,7 +715,7 @@ fn main() {
         if let tauri::RunEvent::Exit = event {
             // Signing out or shutting down: the taskbar stays in auto-hide and
             // hidden for the next sign-in (see `hand_over_taskbar`).
-            if session_ending() {
+            if services::session_is_ending() {
                 hand_over_taskbar("session-end");
             }
             if !HANDING_OVER.load(Ordering::Relaxed) {
@@ -722,6 +724,17 @@ fn main() {
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
             set_native_osd_suppressed(false);
             notifications::restore_native_toasts();
+            // With the session, Bloom ends right here. The window library has
+            // shut its loop by now, and Windows' next message to any of
+            // Bloom's other windows made it panic ("cannot move state from
+            // Destroyed"): Bloom crashed at nearly every shut down.
+            if services::session_is_ending() {
+                startup_apps::session_end();
+                unsafe {
+                    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+                    let _ = TerminateProcess(GetCurrentProcess(), 0);
+                }
+            }
         }
     });
 }

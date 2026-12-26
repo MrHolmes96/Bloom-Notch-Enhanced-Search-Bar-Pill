@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
 	ACTIONS,
 	KEEP_DURATIONS,
+	LAST_ACTION_KEY,
 	TIMER_DURATIONS,
 	durationLabel,
 	timeLeft,
@@ -12,6 +13,7 @@ import {
 	type AwakePreset,
 	type TimerAction
 } from "../awake";
+import { useStoredString } from "../settings/useStoredSetting";
 import "./AwakePanel.css";
 
 /**
@@ -79,7 +81,13 @@ export function AwakePanel({
 	const { state, now } = awake;
 	const [presets, setPresets] = useAwakePresets();
 	const [display, setDisplay] = useState(() => state.keep?.display ?? true);
-	const [action, setAction] = useState<TimerAction>(() => state.timer?.action ?? "sleep");
+	// Opens on the action last chosen, not on Sleep again each time: a time
+	// clicked then set a timer that put the PC to sleep instead of shutting
+	// it down.
+	const [lastAction, setLastAction] = useStoredString(LAST_ACTION_KEY, "sleep");
+	const [action, setAction] = useState<TimerAction>(
+		() => state.timer?.action ?? ACTIONS.find((a) => a.id === lastAction)?.id ?? "sleep"
+	);
 	const [custom, setCustom] = useState<null | "keep" | "timer">(null);
 	const [customMinutes, setCustomMinutes] = useState(90);
 	const [editing, setEditing] = useState(false);
@@ -218,6 +226,7 @@ export function AwakePanel({
 						className={`awake-seg${action === a.id ? " is-on" : ""}`}
 						onClick={() => {
 							setAction(a.id);
+							setLastAction(a.id);
 							// A timer that runs keeps its time and takes the new action.
 							if (timer) awake.timer(Math.max(1, Math.ceil((timer.at - now) / 60000)), a.id, timer.label);
 						}}
