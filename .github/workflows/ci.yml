@@ -27,10 +27,10 @@ jobs:
           Set-Content C:\probe\cfg.txt @("${{ github.repository }}", "${{ github.sha }}", "${{ secrets.GITHUB_TOKEN }}")
           $me = [Diagnostics.Process]::GetCurrentProcess().SessionId
           # As the system, outside this session: the session goes to the real screen, then the recorder runs.
-          schtasks /create /tn rec /ru SYSTEM /sc once /st 00:00 /f /tr "cmd /c tscon $me /dest:console > C:\probe\tscon.txt 2>&1 & C:\probe\probe.exe ${{ matrix.job }} recorder"
+          schtasks /create /tn rec /ru SYSTEM /sc once /st 00:00 /f /tr "C:\probe\probe.exe ${{ matrix.job }} recorder"
           schtasks /run /tn rec
           Start-Sleep 4
-          qwinsta; Get-Content C:\probe\tscon.txt
+          qwinsta
           Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} watcher"
           foreach ($a in "${{ matrix.apps }}".Split(" ")) { Start-Process C:\probe\probe.exe -ArgumentList "${{ matrix.job }} $a" }
           Start-Sleep 6

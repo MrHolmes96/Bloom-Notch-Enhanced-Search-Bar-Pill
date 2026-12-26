@@ -86,8 +86,8 @@ class Probe : Form {
       if (a[3] == "locked") { Say("lock: " + LockWorkStation()); Thread.Sleep(4000); }
       bool force = a[2] == "forced";
       if (a[2].StartsWith("exit")) {
-        uint f = a[2] == "exitsoft" ? 0x8u : a[2] == "exithung" ? 0x18u : 0xCu;
-        bool k = ExitWindowsEx(f, 0x80000000); Say("ExitWindowsEx 0x" + f.ToString("X") + ": " + k + " error=" + (k ? 0 : Marshal.GetLastWin32Error())); return;
+        uint how = a[2] == "exitsoft" ? 0x8u : a[2] == "exithung" ? 0x18u : 0xCu;
+        bool k = ExitWindowsEx(how, 0x80000000); Say("ExitWindowsEx 0x" + how.ToString("X") + ": " + k + " error=" + (k ? 0 : Marshal.GetLastWin32Error())); return;
       }
       bool ok = InitiateSystemShutdownEx(null, "probe", 10, force, false, 0x80000000);
       Say("InitiateSystemShutdownEx force=" + force + " 10 s: " + ok + " error=" + (ok ? 0 : Marshal.GetLastWin32Error()));
